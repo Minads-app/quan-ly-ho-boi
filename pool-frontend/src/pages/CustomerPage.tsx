@@ -9,6 +9,7 @@ import PrintTicketModal, { type PrintTicketData } from '../components/PrintTicke
 import { Badge, Drawer, EmptyState, PageHeader, SegmentedTabs, StatCard } from '../components/ui';
 import { fetchAllSupabaseRows } from '../utils/financialService';
 import {
+    canViewCustomerPhone,
     maskCardCode as maskCardCodeUtil,
     fetchBusinessSettings,
     getTodayLocalVN,
@@ -89,9 +90,24 @@ interface CustomerSummary {
     packages: PackageRow[];
 }
 
+function computePresetDateBounds(range: 'TODAY' | 'THIS_MONTH' | 'LAST_MONTH'): { from: string; to: string } {
+    const now = new Date();
+    const pad = (n: number) => n.toString().padStart(2, '0');
+    const todayStr = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+    if (range === 'TODAY') return { from: todayStr, to: todayStr };
+    if (range === 'THIS_MONTH') return { from: `${now.getFullYear()}-${pad(now.getMonth() + 1)}-01`, to: todayStr };
+    const lm = new Date(now.getFullYear(), now.getMonth() - 1, 1);
+    const ld = new Date(now.getFullYear(), now.getMonth(), 0);
+    return {
+        from: `${lm.getFullYear()}-${pad(lm.getMonth() + 1)}-01`,
+        to: `${ld.getFullYear()}-${pad(ld.getMonth() + 1)}-${pad(ld.getDate())}`,
+    };
+}
+
 export default function CustomerPage() {
     const { profile } = useAuth();
     const isAdmin = profile?.role === 'ADMIN';
+    const showPhone = canViewCustomerPhone(profile);
     const canEditCustomer = hasPermission(profile, 'customers', 'edit');
     const canDeleteCustomer = hasPermission(profile, 'customers', 'delete');
     const canEditPackage = hasPermission(profile, 'packages', 'edit') || canEditCustomer;
@@ -106,8 +122,11 @@ export default function CustomerPage() {
 
     // Date filter for Packages tab
     const [dateRange, setDateRange] = useState<DateRange>('THIS_MONTH');
-    const [customFrom, setCustomFrom] = useState('');
-    const [customTo, setCustomTo] = useState('');
+    const [draftFrom, setDraftFrom] = useState('');
+    const [draftTo, setDraftTo] = useState('');
+    const [appliedBounds, setAppliedBounds] = useState<{ from: string; to: string }>(() => computePresetDateBounds('THIS_MONTH'));
+    const fromInputRef = useRef<HTMLInputElement>(null);
+    const toInputRef = useRef<HTMLInputElement>(null);
     const [filterExpiring, setFilterExpiring] = useState(false);
 
     // Expanded customer / detail modal
@@ -366,17 +385,34 @@ export default function CustomerPage() {
 
     // --- Date filter ---
     function getDateBounds(): { from: string; to: string } {
-        const now = new Date();
-        const pad = (n: number) => n.toString().padStart(2, '0');
-        const todayStr = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
-        if (dateRange === 'TODAY') return { from: todayStr, to: todayStr };
-        if (dateRange === 'THIS_MONTH') return { from: `${now.getFullYear()}-${pad(now.getMonth() + 1)}-01`, to: todayStr };
-        if (dateRange === 'LAST_MONTH') {
-            const lm = new Date(now.getFullYear(), now.getMonth() - 1, 1);
-            const ld = new Date(now.getFullYear(), now.getMonth(), 0);
-            return { from: `${lm.getFullYear()}-${pad(lm.getMonth() + 1)}-01`, to: `${ld.getFullYear()}-${pad(ld.getMonth() + 1)}-${pad(ld.getDate())}` };
+        return appliedBounds;
+    }
+
+    function handleSelectDateRange(nextRange: DateRange) {
+        setDateRange(nextRange);
+        if (nextRange !== 'CUSTOM') {
+            setAppliedBounds(computePresetDateBounds(nextRange));
         }
-        return { from: customFrom || todayStr, to: customTo || todayStr };
+    }
+
+    function applyCustomRange() {
+        if (!draftFrom) {
+            fromInputRef.current?.focus();
+            return;
+        }
+        if (!draftTo) {
+            toInputRef.current?.focus();
+            return;
+        }
+        if (draftFrom > draftTo) {
+            const f = draftTo;
+            const t = draftFrom;
+            setDraftFrom(f);
+            setDraftTo(t);
+            setAppliedBounds({ from: f, to: t });
+        } else {
+            setAppliedBounds({ from: draftFrom, to: draftTo });
+        }
     }
 
     function filterPackagesByDate(pkgs: PackageRow[]): PackageRow[] {
@@ -594,10 +630,12 @@ export default function CustomerPage() {
 
         const updatePayload: any = {
             full_name: editCustData.name.trim(),
-            phone: editCustData.phone.trim() || null,
             email: editCustData.email.trim() || null,
             gender: editCustData.gender
         };
+        if (showPhone) {
+            updatePayload.phone = editCustData.phone.trim() || null;
+        }
         if (editCustData.birth_date) {
             updatePayload.birth_date = editCustData.birth_date;
         } else {
@@ -873,14 +911,14 @@ export default function CustomerPage() {
     const filteredCustomers = customers.filter(c =>
         !searchTerm ||
         c.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
-        c.phone.includes(searchTerm) ||
+        (showPhone && c.phone.includes(searchTerm)) ||
         c.card_code.toLowerCase().includes(searchTerm.toLowerCase())
     );
     const filteredPackages = filterPackagesByDate(allPackages).filter(p =>
         (!filterExpiring || p.status === 'EXPIRING') &&
         (!searchTerm ||
         (p.customer_name || '').toLowerCase().includes(searchTerm.toLowerCase()) ||
-        (p.customer_phone || '').includes(searchTerm) ||
+        (showPhone && (p.customer_phone || '').includes(searchTerm)) ||
         (p.card_code || '').toLowerCase().includes(searchTerm.toLowerCase()) ||
         (p.package_code || '').toLowerCase().includes(searchTerm.toLowerCase()))
     );
@@ -889,8 +927,8 @@ export default function CustomerPage() {
         const data = pkgs.map(p => ({
             'Mã gói': p.package_code || '—',
             'Khách hàng': p.customer_name || '—',
-            'SĐT': p.customer_phone || '—',
-            'Mã thẻ': p.card_code || '—',
+            ...(showPhone ? { 'SĐT': p.customer_phone || '—' } : {}),
+            'Mã thẻ': maskCardCode(p.card_code) || '—',
             'Loại gói': p.type_name || '—',
             'Lượt còn': p.remaining_sessions !== null ? `${p.remaining_sessions}/${p.total_sessions || p.remaining_sessions}` : 'Không giới hạn',
             'Hiệu lực': `${fmtDate(p.valid_from)} → ${fmtDate(p.valid_until)}`,
@@ -942,7 +980,11 @@ export default function CustomerPage() {
                 <input
                     type="text"
                     className="ui-search-input"
-                    placeholder={subTab === 'CUSTOMERS' ? '🔍 Tìm theo tên, SĐT, mã thẻ...' : '🔍 Tìm theo tên, SĐT, mã thẻ, mã gói...'}
+                    placeholder={
+                        subTab === 'CUSTOMERS'
+                            ? (showPhone ? '🔍 Tìm theo tên, SĐT, mã thẻ...' : '🔍 Tìm theo tên, mã thẻ...')
+                            : (showPhone ? '🔍 Tìm theo tên, SĐT, mã thẻ, mã gói...' : '🔍 Tìm theo tên, mã thẻ, mã gói...')
+                    }
                     value={searchTerm}
                     onChange={e => setSearchTerm(e.target.value)}
                 />
@@ -968,7 +1010,7 @@ export default function CustomerPage() {
                                     <tr>
                                         <th>Khách hàng</th>
                                         <th>Mã thẻ</th>
-                                        <th>SĐT</th>
+                                        {showPhone && <th>SĐT</th>}
                                         <th>Số gói</th>
                                         <th>Trạng thái</th>
                                         <th style={{ textAlign: 'right' }}>Thao tác</th>
@@ -995,7 +1037,7 @@ export default function CustomerPage() {
                                                     </div>
                                                 </td>
                                                 <td><code style={{ fontSize: '12px', background: 'var(--bg-subtle)', padding: '2px 7px', borderRadius: '5px' }}>{maskCardCode(c.card_code)}</code></td>
-                                                <td className="tabular-nums">{c.phone || '—'}</td>
+                                                {showPhone && <td className="tabular-nums">{c.phone || '—'}</td>}
                                                 <td className="tabular-nums"><strong>{c.activePackages}</strong> / {c.totalPackages} gói</td>
                                                 <td>
                                                     <span className="ui-badge" style={{ background: st.bg, color: st.color }}>{st.text}</span>
@@ -1026,13 +1068,45 @@ export default function CustomerPage() {
                                 { key: 'CUSTOM', label: 'Tùy chọn' },
                             ]}
                             activeKey={dateRange}
-                            onChange={(k) => setDateRange(k as DateRange)}
+                            onChange={(k) => handleSelectDateRange(k as DateRange)}
                         />
                         {dateRange === 'CUSTOM' && (
                             <>
-                                <input type="date" className="ui-date-input" value={customFrom} onChange={e => setCustomFrom(e.target.value)} />
+                                <input
+                                    ref={fromInputRef}
+                                    type="date"
+                                    className="ui-date-input"
+                                    value={draftFrom}
+                                    onChange={e => setDraftFrom(e.target.value)}
+                                    onKeyDown={e => {
+                                        if (e.key === 'Enter') {
+                                            e.preventDefault();
+                                            applyCustomRange();
+                                        }
+                                    }}
+                                />
                                 <span style={{ color: 'var(--text-secondary)' }}>→</span>
-                                <input type="date" className="ui-date-input" value={customTo} onChange={e => setCustomTo(e.target.value)} />
+                                <input
+                                    ref={toInputRef}
+                                    type="date"
+                                    className="ui-date-input"
+                                    value={draftTo}
+                                    onChange={e => setDraftTo(e.target.value)}
+                                    onKeyDown={e => {
+                                        if (e.key === 'Enter') {
+                                            e.preventDefault();
+                                            applyCustomRange();
+                                        }
+                                    }}
+                                />
+                                <button
+                                    type="button"
+                                    className={`btn btn-sm ${draftFrom && draftTo && (draftFrom !== appliedBounds.from || draftTo !== appliedBounds.to) ? 'btn-primary' : 'btn-outline'}`}
+                                    onClick={applyCustomRange}
+                                    title="Chọn xong khoảng ngày và nhấn Enter để lọc"
+                                >
+                                    Áp dụng ↵
+                                </button>
                             </>
                         )}
                         <button type="button" className={`btn btn-sm ${filterExpiring ? 'btn-warning' : 'btn-outline'}`}
@@ -1101,7 +1175,7 @@ export default function CustomerPage() {
                                     {bulkMode && <th style={{ width: '40px', textAlign: 'center' }}></th>}
                                     <th>Mã gói</th>
                                     <th>Khách hàng</th>
-                                    <th>SĐT</th>
+                                    {showPhone && <th>SĐT</th>}
                                     {isAdmin && <th>Mã thẻ</th>}
                                     <th>Loại</th>
                                     <th>Trạng thái</th>
@@ -1113,7 +1187,7 @@ export default function CustomerPage() {
                             </thead>
                             <tbody>
                                 {filteredPackages.length === 0 ? (
-                                    <tr><td colSpan={isAdmin ? (bulkMode ? 11 : 10) : (bulkMode ? 10 : 9)} style={{ textAlign: 'center', padding: '32px', color: 'var(--text-secondary)' }}>Không có gói thẻ nào trong khoảng thời gian này.</td></tr>
+                                    <tr><td colSpan={8 + (bulkMode ? 1 : 0) + (showPhone ? 1 : 0) + (isAdmin ? 1 : 0)} style={{ textAlign: 'center', padding: '32px', color: 'var(--text-secondary)' }}>Không có gói thẻ nào trong khoảng thời gian này.</td></tr>
                                 ) : filteredPackages.map(t => {
                                     const st = getStatusBadge(t.status);
                                     const isChecked = bulkSelected.has(t.id);
@@ -1136,7 +1210,7 @@ export default function CustomerPage() {
                                             )}
                                             <td style={{ fontWeight: 700, minWidth: '80px' }}>{t.package_code || '—'}</td>
                                             <td style={{ fontWeight: 600 }}>{t.customer_name || '—'}</td>
-                                            <td className="tabular-nums">{t.customer_phone || '—'}</td>
+                                            {showPhone && <td className="tabular-nums">{t.customer_phone || '—'}</td>}
                                             {isAdmin && <td><code style={{ fontSize: '12px' }}>{t.card_code || '—'}</code></td>}
                                             <td>
                                                 <Badge variant={t.category === 'MONTHLY' ? 'blue' : t.category === 'LESSON' ? 'green' : 'amber'}>{t.type_name}</Badge>
@@ -1171,7 +1245,7 @@ export default function CustomerPage() {
                 open={Boolean(activeCustomerDrawer)}
                 onClose={() => { setExpandedId(null); setEditingCardPkgId(null); setNewCardCode(''); }}
                 title={activeCustomerDrawer?.name || 'Hồ sơ khách hàng'}
-                subtitle={activeCustomerDrawer ? `Thẻ: ${maskCardCode(activeCustomerDrawer.card_code)} · SĐT: ${activeCustomerDrawer.phone || '—'}` : undefined}
+                subtitle={activeCustomerDrawer ? (showPhone ? `Thẻ: ${maskCardCode(activeCustomerDrawer.card_code)} · SĐT: ${activeCustomerDrawer.phone || '—'}` : `Thẻ: ${maskCardCode(activeCustomerDrawer.card_code)}`) : undefined}
                 width={520}
                 footer={
                     activeCustomerDrawer ? (
@@ -1195,7 +1269,7 @@ export default function CustomerPage() {
                         <div className="ui-callout">
                             <div className="ui-detail-list">
                                 <div className="ui-detail-row"><span className="ui-detail-label">Họ tên</span><strong>{activeCustomerDrawer.name}</strong></div>
-                                <div className="ui-detail-row"><span className="ui-detail-label">Số điện thoại</span><strong className="tabular-nums">{activeCustomerDrawer.phone || '—'}</strong></div>
+                                {showPhone && <div className="ui-detail-row"><span className="ui-detail-label">Số điện thoại</span><strong className="tabular-nums">{activeCustomerDrawer.phone || '—'}</strong></div>}
                                 <div className="ui-detail-row"><span className="ui-detail-label">Mã thẻ</span><code>{maskCardCode(activeCustomerDrawer.card_code)}</code></div>
                                 <div className="ui-detail-row"><span className="ui-detail-label">Gói đang dùng</span><strong>{activeCustomerDrawer.activePackages} / {activeCustomerDrawer.totalPackages}</strong></div>
                             </div>
@@ -1279,8 +1353,8 @@ export default function CustomerPage() {
                                         return { label: `Học viên ${idx + 1}`, value: val };
                                     });
                                 })(),
-                                ...(selectedPkg.guardian_name ? [{ label: 'Người giám hộ', value: `${selectedPkg.guardian_name} - ${selectedPkg.guardian_phone || 'N/A'}` }] : []),
-                                { label: 'Số điện thoại', value: selectedPkg.customer_phone || '—' },
+                                ...(selectedPkg.guardian_name ? [{ label: 'Người giám hộ', value: showPhone ? `${selectedPkg.guardian_name} - ${selectedPkg.guardian_phone || 'N/A'}` : selectedPkg.guardian_name }] : []),
+                                ...(showPhone ? [{ label: 'Số điện thoại', value: selectedPkg.customer_phone || '—' }] : []),
                                 ...(isAdmin ? [{ label: 'Mã thẻ', value: selectedPkg.card_code || '—' }] : []),
                                 { label: 'Loại thẻ', value: selectedPkg.type_name },
                                 { label: 'Trạng thái', value: getStatusBadge(selectedPkg.status).text },
@@ -1495,10 +1569,12 @@ export default function CustomerPage() {
                                 <label style={{ fontSize: '13px', color: 'var(--text-secondary)', marginBottom: '4px', display: 'block' }}>Họ tên *</label>
                                 <input type="text" value={editCustData.name} onChange={e => setEditCustData({ ...editCustData, name: e.target.value })} style={{ width: '100%', padding: '8px 12px', borderRadius: '8px', border: '1px solid var(--border-color)', background: 'var(--bg-hover)' }} />
                             </div>
-                            <div>
-                                <label style={{ fontSize: '13px', color: 'var(--text-secondary)', marginBottom: '4px', display: 'block' }}>Số điện thoại</label>
-                                <input type="text" value={editCustData.phone} onChange={e => setEditCustData({ ...editCustData, phone: e.target.value })} style={{ width: '100%', padding: '8px 12px', borderRadius: '8px', border: '1px solid var(--border-color)', background: 'var(--bg-hover)' }} />
-                            </div>
+                            {showPhone && (
+                                <div>
+                                    <label style={{ fontSize: '13px', color: 'var(--text-secondary)', marginBottom: '4px', display: 'block' }}>Số điện thoại</label>
+                                    <input type="text" value={editCustData.phone} onChange={e => setEditCustData({ ...editCustData, phone: e.target.value })} style={{ width: '100%', padding: '8px 12px', borderRadius: '8px', border: '1px solid var(--border-color)', background: 'var(--bg-hover)' }} />
+                                </div>
+                            )}
                             <div>
                                 <label style={{ fontSize: '13px', color: 'var(--text-secondary)', marginBottom: '4px', display: 'block' }}>Email</label>
                                 <input type="email" value={editCustData.email} onChange={e => setEditCustData({ ...editCustData, email: e.target.value })} style={{ width: '100%', padding: '8px 12px', borderRadius: '8px', border: '1px solid var(--border-color)', background: 'var(--bg-hover)' }} />

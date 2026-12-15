@@ -8,6 +8,7 @@ import { supabase } from '../lib/supabase';
 import { useAuth } from '../contexts/AuthContext';
 import type { TicketType, Ticket, RetailProduct, Customer, Promotion, ValidatedVoucher, BusinessInfo } from '../types';
 import {
+    canViewCustomerPhone,
     maskCardCode as maskCardCodeUtil,
     fetchBusinessSettings,
     getTodayLocalVN,
@@ -53,6 +54,7 @@ interface SoldTicket extends Ticket {
 
 export default function POSPage() {
     const { profile } = useAuth();
+    const showPhone = canViewCustomerPhone(profile);
     const maskCardCode = (code: string | null | undefined) => maskCardCodeUtil(code, profile?.role);
 
     // Synchronous locks to prevent double-submit on fast clicks / scanner bursts
@@ -2096,7 +2098,7 @@ export default function POSPage() {
                                             setCustSearchTerm('');
                                         }}>
                                             <strong>{c.full_name || 'N/A'}</strong>
-                                            <span style={{ marginLeft: '8px', color: 'var(--text-secondary)' }}>📞 {c.phone || '—'}</span>
+                                            {showPhone && <span style={{ marginLeft: '8px', color: 'var(--text-secondary)' }}>📞 {c.phone || '—'}</span>}
                                             <span style={{ marginLeft: '8px', color: 'var(--text-muted)', fontSize: '11px' }}>🏷️ {maskCardCode(c.card_code) || '—'}</span>
                                             {c.hotkey && <Badge variant="blue" className="ml-1">⌨ {c.hotkey}</Badge>}
                                         </div>
@@ -2112,7 +2114,7 @@ export default function POSPage() {
                                         <div style={{ fontWeight: 700, color: 'var(--accent-green)' }}>👤 {customerName || 'Chưa có tên'}</div>
                                         <div style={{ color: 'var(--text-secondary)', marginTop: '2px' }}>
                                             {cardCode && <span>🏷️ {maskCardCode(cardCode)}</span>}
-                                            {customerPhone && <span style={{ marginLeft: '8px' }}>📞 {customerPhone}</span>}
+                                            {customerPhone && (showPhone || !selectedCustomerId) && <span style={{ marginLeft: '8px' }}>📞 {customerPhone}</span>}
                                             {(() => { const hk = hotkeyCustomers.find(c => c.id === selectedCustomerId); return hk?.hotkey ? <Badge variant="blue">⌨ {hk.hotkey}</Badge> : null; })()}
                                         </div>
                                     </div>
@@ -2410,7 +2412,7 @@ export default function POSPage() {
                                 <strong style={{ fontSize: '15px', color: 'var(--text-primary)' }}>{previewTicket.customer_name || 'Khách vãng lai'}</strong>
                             </div>
 
-                            {previewTicket.customer_phone && (
+                            {showPhone && previewTicket.customer_phone && (
                                 <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '12px', paddingBottom: '12px', borderBottom: '1px dashed var(--border-color)' }}>
                                     <span style={{ color: 'var(--text-secondary)', fontSize: '13.5px' }}>Số điện thoại</span>
                                     <strong style={{ fontSize: '14px' }}>{previewTicket.customer_phone}</strong>

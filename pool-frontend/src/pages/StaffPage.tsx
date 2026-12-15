@@ -37,7 +37,7 @@ interface Profile {
 const defaultPermissions: PermissionsMatrix = {
     pos: { view: true },
     gate: { view: false },
-    customers: { view: false, create: false, edit: false, delete: false },
+    customers: { view: false, create: false, edit: false, delete: false, view_phone: false },
     packages: { view: false, create: false, edit: false, delete: false },
     reports: { view: false, export: false, view_revenue: false, view_pnl: false, view_expenses: false },
     staff: { view: false, create: false, edit: false, delete: false },
@@ -289,6 +289,11 @@ export default function StaffPage() {
                 }
                 if (typeof saved.reports.view_expenses !== 'boolean') {
                     merged.reports.view_expenses = false;
+                }
+            }
+            if (saved.customers && typeof saved.customers === 'object') {
+                if (typeof saved.customers.view_phone !== 'boolean') {
+                    merged.customers.view_phone = false;
                 }
             }
         }
@@ -665,6 +670,15 @@ export default function StaffPage() {
                                         <td style={{ textAlign: 'center' }}><input type="checkbox" checked={tempPermissions.customers?.create ?? false} onChange={e => handlePermChange('customers', 'create', e.target.checked)} /></td>
                                         <td style={{ textAlign: 'center' }}><input type="checkbox" checked={tempPermissions.customers?.edit ?? false} onChange={e => handlePermChange('customers', 'edit', e.target.checked)} /></td>
                                         <td style={{ textAlign: 'center' }}><input type="checkbox" checked={tempPermissions.customers?.delete ?? false} onChange={e => handlePermChange('customers', 'delete', e.target.checked)} /></td>
+                                    </tr>
+                                    <tr style={{ background: 'rgba(59,130,246,0.04)' }}>
+                                        <td><strong>📞 SĐT Khách hàng</strong></td>
+                                        <td colSpan={4} style={{ textAlign: 'left', paddingLeft: '12px' }}>
+                                            <label style={{ display: 'flex', alignItems: 'center', gap: '8px', cursor: 'pointer', fontSize: '13px' }}>
+                                                <input type="checkbox" checked={tempPermissions.customers?.view_phone ?? false} onChange={e => handlePermChange('customers', 'view_phone', e.target.checked)} />
+                                                <span>Hiển thị số điện thoại khách hàng trong danh sách, hồ sơ & báo cáo (Bỏ chọn để ẩn SĐT)</span>
+                                            </label>
+                                        </td>
                                     </tr>
                                     {/* Gói DV */}
                                     <tr>

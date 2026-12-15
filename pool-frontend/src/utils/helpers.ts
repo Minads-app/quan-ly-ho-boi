@@ -85,7 +85,7 @@ export function sanitizePostgrestTerm(term: string): string {
 export function hasPermission(
     profile: Profile | null | undefined,
     module: keyof PermissionsMatrix,
-    action: 'view' | 'create' | 'edit' | 'delete' | 'export' | 'view_revenue' | 'view_pnl' | 'view_expenses' = 'view'
+    action: 'view' | 'create' | 'edit' | 'delete' | 'export' | 'view_revenue' | 'view_pnl' | 'view_expenses' | 'view_phone' = 'view'
 ): boolean {
     if (!profile) return false;
     if (profile.role === 'ADMIN') return true;
@@ -150,4 +150,13 @@ export function canExportReports(profile: Profile | null | undefined): boolean {
     if (!profile) return false;
     if (profile.role === 'ADMIN') return true;
     return hasPermission(profile, 'reports', 'export');
+}
+
+/** Kiểm tra quyền xem Số điện thoại khách hàng. */
+export function canViewCustomerPhone(profile: Profile | null | undefined): boolean {
+    if (!profile) return false;
+    if (profile.role === 'ADMIN') return true;
+    const c = profile.permissions?.customers;
+    if (c && typeof c.view_phone === 'boolean') return c.view_phone;
+    return false;
 }

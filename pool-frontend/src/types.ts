@@ -7,7 +7,7 @@ export type CardStatus = 'UNUSED' | 'USED' | 'REVOKED';
 export interface PermissionsMatrix {
     pos: { view: boolean };
     gate: { view: boolean };
-    customers: { view: boolean; create: boolean; edit: boolean; delete: boolean };
+    customers: { view: boolean; create: boolean; edit: boolean; delete: boolean; view_phone?: boolean };
     packages: { view: boolean; create: boolean; edit: boolean; delete: boolean };
     reports: {
         view: boolean;

@@ -1,5 +1,5 @@
 /* eslint-disable @typescript-eslint/no-explicit-any, react-hooks/exhaustive-deps */
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useAuth } from '../contexts/AuthContext';
 import {
     ResponsiveContainer,
@@ -54,6 +54,7 @@ import { exportBusinessReportExcel } from '../utils/businessReportExcel';
 import {
     canExportReports,
     canViewBusinessReport,
+    canViewCustomerPhone,
     canViewExpensesReport,
     fetchBusinessSettings,
     formatPaymentMethod,
@@ -111,17 +112,35 @@ export default function BusinessReportPage() {
     const canViewPage = canViewBusinessReport(profile);
     const showExpenses = canViewExpensesReport(profile);
     const canExport = canExportReports(profile);
+    const showPhone = canViewCustomerPhone(profile);
 
     const todayVN = getTodayLocalVN();
     const currentMonthStr = todayVN.slice(0, 7);
     const currentYearStr = todayVN.slice(0, 4);
 
-    // Bộ lọc kỳ báo cáo
+    // Bộ lọc kỳ báo cáo (tách state nháp và state đã áp dụng cho Khoảng tháng / Khoảng ngày)
     const [periodMode, setPeriodMode] = useState<ReportPeriodMode>('THIS_MONTH');
-    const [fromMonth, setFromMonth] = useState<string>(`${currentYearStr}-01`);
-    const [toMonth, setToMonth] = useState<string>(currentMonthStr);
-    const [customFromDate, setCustomFromDate] = useState<string>(`${currentMonthStr}-01`);
-    const [customToDate, setCustomToDate] = useState<string>(todayVN);
+    const [draftFromMonth, setDraftFromMonth] = useState<string>(`${currentYearStr}-01`);
+    const [draftToMonth, setDraftToMonth] = useState<string>(currentMonthStr);
+    const [draftFromDate, setDraftFromDate] = useState<string>(`${currentMonthStr}-01`);
+    const [draftToDate, setDraftToDate] = useState<string>(todayVN);
+    const [appliedFilter, setAppliedFilter] = useState<{
+        mode: ReportPeriodMode;
+        fromMonth: string;
+        toMonth: string;
+        fromDate: string;
+        toDate: string;
+    }>({
+        mode: 'THIS_MONTH',
+        fromMonth: `${currentYearStr}-01`,
+        toMonth: currentMonthStr,
+        fromDate: `${currentMonthStr}-01`,
+        toDate: todayVN,
+    });
+    const fromMonthRef = useRef<HTMLInputElement>(null);
+    const toMonthRef = useRef<HTMLInputElement>(null);
+    const fromDateRef = useRef<HTMLInputElement>(null);
+    const toDateRef = useRef<HTMLInputElement>(null);
     const [comparePrev, setComparePrev] = useState<boolean>(true);
 
     // Tùy chọn chi phí tự động
@@ -202,8 +221,14 @@ export default function BusinessReportPage() {
     const [catSaving, setCatSaving] = useState<boolean>(false);
 
     const bounds = useMemo(
-        () => getPeriodBounds(periodMode, fromMonth, toMonth, customFromDate, customToDate),
-        [periodMode, fromMonth, toMonth, customFromDate, customToDate]
+        () => getPeriodBounds(
+            appliedFilter.mode,
+            appliedFilter.fromMonth,
+            appliedFilter.toMonth,
+            appliedFilter.fromDate,
+            appliedFilter.toDate
+        ),
+        [appliedFilter]
     );
     const prevBounds = useMemo(() => getPreviousPeriodBounds(bounds), [bounds]);
     const monthsInCurrentBounds = useMemo(
@@ -569,6 +594,7 @@ export default function BusinessReportPage() {
             prevReport,
             bizName: bizInfo.name,
             userRole: profile?.role,
+            canViewPhone: showPhone,
         });
     }
 
@@ -777,6 +803,45 @@ export default function BusinessReportPage() {
         c => c.is_active && c.type === txType && (txType === 'INCOME' || c.cost_type === txCostType)
     );
 
+    function handleSelectPeriodMode(nextMode: ReportPeriodMode) {
+        setPeriodMode(nextMode);
+        if (nextMode !== 'MONTH_RANGE' && nextMode !== 'DATE_RANGE') {
+            setAppliedFilter(prev => ({ ...prev, mode: nextMode }));
+        }
+    }
+
+    function applyMonthRange() {
+        if (!draftFromMonth) {
+            fromMonthRef.current?.focus();
+            return;
+        }
+        if (!draftToMonth) {
+            toMonthRef.current?.focus();
+            return;
+        }
+        const f = draftFromMonth <= draftToMonth ? draftFromMonth : draftToMonth;
+        const t = draftFromMonth <= draftToMonth ? draftToMonth : draftFromMonth;
+        setDraftFromMonth(f);
+        setDraftToMonth(t);
+        setAppliedFilter(prev => ({ ...prev, mode: 'MONTH_RANGE', fromMonth: f, toMonth: t }));
+    }
+
+    function applyDateRange() {
+        if (!draftFromDate) {
+            fromDateRef.current?.focus();
+            return;
+        }
+        if (!draftToDate) {
+            toDateRef.current?.focus();
+            return;
+        }
+        const f = draftFromDate <= draftToDate ? draftFromDate : draftToDate;
+        const t = draftFromDate <= draftToDate ? draftToDate : draftFromDate;
+        setDraftFromDate(f);
+        setDraftToDate(t);
+        setAppliedFilter(prev => ({ ...prev, mode: 'DATE_RANGE', fromDate: f, toDate: t }));
+    }
+
     const detailTabs: { key: DetailTab; label: string; icon: string }[] = [
         { key: 'PNL', label: showExpenses ? 'Bảng KQKD & Ma trận kỳ' : 'Tổng hợp Doanh thu & Ma trận kỳ', icon: '📑' },
         { key: 'REVENUE_DETAIL', label: 'Chi tiết Doanh thu & POS', icon: '💰' },
@@ -831,40 +896,106 @@ export default function BusinessReportPage() {
             <div className="dashboard-content-card" style={{ marginBottom: '20px', padding: '14px 16px' }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px' }}>
                     <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', alignItems: 'center' }}>
-                        {(
-                            [
-                                { key: 'TODAY', label: 'Hôm nay' },
-                                { key: 'THIS_MONTH', label: 'Tháng này' },
-                                { key: 'LAST_MONTH', label: 'Tháng trước' },
-                                { key: 'THIS_QUARTER', label: 'Quý này' },
-                                { key: 'THIS_YEAR', label: 'Năm nay' },
-                                { key: 'MONTH_RANGE', label: 'Khoảng tháng' },
-                                { key: 'DATE_RANGE', label: 'Khoảng ngày' },
-                            ] as { key: ReportPeriodMode; label: string }[]
-                        ).map(item => (
-                            <button
-                                key={item.key}
-                                type="button"
-                                className={`btn ${periodMode === item.key ? 'btn-primary' : 'btn-ghost'} btn-sm`}
-                                onClick={() => setPeriodMode(item.key)}
-                            >
-                                {item.label}
-                            </button>
-                        ))}
+                        {
+                            (
+                                [
+                                    { key: 'TODAY', label: 'Hôm nay' },
+                                    { key: 'THIS_MONTH', label: 'Tháng này' },
+                                    { key: 'LAST_MONTH', label: 'Tháng trước' },
+                                    { key: 'THIS_QUARTER', label: 'Quý này' },
+                                    { key: 'THIS_YEAR', label: 'Năm nay' },
+                                    { key: 'MONTH_RANGE', label: 'Khoảng tháng' },
+                                    { key: 'DATE_RANGE', label: 'Khoảng ngày' },
+                                ] as { key: ReportPeriodMode; label: string }[]
+                            ).map(item => (
+                                <button
+                                    key={item.key}
+                                    type="button"
+                                    className={`btn ${periodMode === item.key ? 'btn-primary' : 'btn-ghost'} btn-sm`}
+                                    onClick={() => handleSelectPeriodMode(item.key)}
+                                >
+                                    {item.label}
+                                </button>
+                            ))
+                        }
 
                         {periodMode === 'MONTH_RANGE' && (
                             <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                                <input type="month" className="ui-date-input" value={fromMonth} onChange={e => setFromMonth(e.target.value)} />
+                                <input
+                                    ref={fromMonthRef}
+                                    type="month"
+                                    className="ui-date-input"
+                                    value={draftFromMonth}
+                                    onChange={e => setDraftFromMonth(e.target.value)}
+                                    onKeyDown={e => {
+                                        if (e.key === 'Enter') {
+                                            e.preventDefault();
+                                            applyMonthRange();
+                                        }
+                                    }}
+                                />
                                 <span style={{ color: 'var(--text-secondary)' }}>→</span>
-                                <input type="month" className="ui-date-input" value={toMonth} onChange={e => setToMonth(e.target.value)} />
+                                <input
+                                    ref={toMonthRef}
+                                    type="month"
+                                    className="ui-date-input"
+                                    value={draftToMonth}
+                                    onChange={e => setDraftToMonth(e.target.value)}
+                                    onKeyDown={e => {
+                                        if (e.key === 'Enter') {
+                                            e.preventDefault();
+                                            applyMonthRange();
+                                        }
+                                    }}
+                                />
+                                <button
+                                    type="button"
+                                    className={`btn btn-sm ${draftFromMonth && draftToMonth && (appliedFilter.mode !== 'MONTH_RANGE' || draftFromMonth !== appliedFilter.fromMonth || draftToMonth !== appliedFilter.toMonth) ? 'btn-primary' : 'btn-outline'}`}
+                                    onClick={applyMonthRange}
+                                    title="Chọn xong khoảng tháng và nhấn Enter để tải dữ liệu"
+                                >
+                                    Áp dụng ↵
+                                </button>
                             </div>
                         )}
 
                         {periodMode === 'DATE_RANGE' && (
                             <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                                <input type="date" className="ui-date-input" value={customFromDate} onChange={e => setCustomFromDate(e.target.value)} />
+                                <input
+                                    ref={fromDateRef}
+                                    type="date"
+                                    className="ui-date-input"
+                                    value={draftFromDate}
+                                    onChange={e => setDraftFromDate(e.target.value)}
+                                    onKeyDown={e => {
+                                        if (e.key === 'Enter') {
+                                            e.preventDefault();
+                                            applyDateRange();
+                                        }
+                                    }}
+                                />
                                 <span style={{ color: 'var(--text-secondary)' }}>→</span>
-                                <input type="date" className="ui-date-input" value={customToDate} onChange={e => setCustomToDate(e.target.value)} />
+                                <input
+                                    ref={toDateRef}
+                                    type="date"
+                                    className="ui-date-input"
+                                    value={draftToDate}
+                                    onChange={e => setDraftToDate(e.target.value)}
+                                    onKeyDown={e => {
+                                        if (e.key === 'Enter') {
+                                            e.preventDefault();
+                                            applyDateRange();
+                                        }
+                                    }}
+                                />
+                                <button
+                                    type="button"
+                                    className={`btn btn-sm ${draftFromDate && draftToDate && (appliedFilter.mode !== 'DATE_RANGE' || draftFromDate !== appliedFilter.fromDate || draftToDate !== appliedFilter.toDate) ? 'btn-primary' : 'btn-outline'}`}
+                                    onClick={applyDateRange}
+                                    title="Chọn xong khoảng ngày và nhấn Enter để tải dữ liệu"
+                                >
+                                    Áp dụng ↵
+                                </button>
                             </div>
                         )}
                     </div>

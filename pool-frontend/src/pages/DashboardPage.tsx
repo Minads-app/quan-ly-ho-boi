@@ -1,5 +1,5 @@
 /* eslint-disable @typescript-eslint/no-explicit-any, react-hooks/exhaustive-deps, react-hooks/set-state-in-effect */
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { supabase } from '../lib/supabase';
 import { useAuth } from '../contexts/AuthContext';
@@ -9,6 +9,7 @@ import { fetchAllSupabaseRows } from '../utils/financialService';
 import {
     canExportReports,
     canViewBusinessReport,
+    canViewCustomerPhone,
     canViewExpensesReport,
     canViewRevenueReport,
     formatPaymentMethod,
@@ -222,6 +223,24 @@ function RetailTable({ data }: { data: RetailRow[] }) {
     );
 }
 
+function computePresetDateBounds(range: 'TODAY' | 'THIS_MONTH' | 'LAST_MONTH'): { from: string; to: string } {
+    const now = new Date();
+    const pad = (n: number) => n.toString().padStart(2, '0');
+    const todayStr = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+    if (range === 'TODAY') {
+        return { from: todayStr, to: todayStr };
+    }
+    if (range === 'THIS_MONTH') {
+        return { from: `${now.getFullYear()}-${pad(now.getMonth() + 1)}-01`, to: todayStr };
+    }
+    const lastMonth = new Date(now.getFullYear(), now.getMonth() - 1, 1);
+    const lastDay = new Date(now.getFullYear(), now.getMonth(), 0);
+    return {
+        from: `${lastMonth.getFullYear()}-${pad(lastMonth.getMonth() + 1)}-01`,
+        to: `${lastDay.getFullYear()}-${pad(lastDay.getMonth() + 1)}-${pad(lastDay.getDate())}`,
+    };
+}
+
 export default function DashboardPage() {
     const { profile } = useAuth();
     const isAdmin = profile?.role === 'ADMIN';
@@ -229,11 +248,15 @@ export default function DashboardPage() {
     const canViewBusiness = canViewBusinessReport(profile);
     const showExpenses = canViewExpensesReport(profile);
     const canExport = canExportReports(profile);
+    const showPhone = canViewCustomerPhone(profile);
 
     const [activeTab, setActiveTab] = useState<ReportTab>(() => (canViewRevenue ? 'REVENUE' : 'MY_SALES'));
     const [dateRange, setDateRange] = useState<DateRange>('TODAY');
-    const [customFrom, setCustomFrom] = useState('');
-    const [customTo, setCustomTo] = useState('');
+    const [draftFrom, setDraftFrom] = useState('');
+    const [draftTo, setDraftTo] = useState('');
+    const [appliedBounds, setAppliedBounds] = useState<{ from: string; to: string }>(() => computePresetDateBounds('TODAY'));
+    const fromInputRef = useRef<HTMLInputElement>(null);
+    const toInputRef = useRef<HTMLInputElement>(null);
     const [tickets, setTickets] = useState<TicketRow[]>([]);
     const [retailItems, setRetailItems] = useState<RetailRow[]>([]);
     const [expenses, setExpenses] = useState<ExpenseRow[]>([]);
@@ -283,25 +306,35 @@ export default function DashboardPage() {
     const [dailyPassSearch, setDailyPassSearch] = useState('');
     const [dailyScanMap, setDailyScanMap] = useState<Record<string, string>>({});
 
-    // Compute date range
+    // Compute date range (chỉ trả về khoảng ngày đã xác nhận để tránh tải lại khi đang gõ)
     function getDateBounds(): { from: string; to: string } {
-        const now = new Date();
-        const pad = (n: number) => n.toString().padStart(2, '0');
-        const todayStr = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+        return appliedBounds;
+    }
 
-        if (dateRange === 'TODAY') {
-            return { from: todayStr, to: todayStr };
-        } else if (dateRange === 'THIS_MONTH') {
-            const first = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-01`;
-            return { from: first, to: todayStr };
-        } else if (dateRange === 'LAST_MONTH') {
-            const lastMonth = new Date(now.getFullYear(), now.getMonth() - 1, 1);
-            const lastDay = new Date(now.getFullYear(), now.getMonth(), 0);
-            const first = `${lastMonth.getFullYear()}-${pad(lastMonth.getMonth() + 1)}-01`;
-            const last = `${lastDay.getFullYear()}-${pad(lastDay.getMonth() + 1)}-${pad(lastDay.getDate())}`;
-            return { from: first, to: last };
+    function handleSelectDateRange(nextRange: DateRange) {
+        setDateRange(nextRange);
+        if (nextRange !== 'CUSTOM') {
+            setAppliedBounds(computePresetDateBounds(nextRange));
+        }
+    }
+
+    function applyCustomRange() {
+        if (!draftFrom) {
+            fromInputRef.current?.focus();
+            return;
+        }
+        if (!draftTo) {
+            toInputRef.current?.focus();
+            return;
+        }
+        if (draftFrom > draftTo) {
+            const f = draftTo;
+            const t = draftFrom;
+            setDraftFrom(f);
+            setDraftTo(t);
+            setAppliedBounds({ from: f, to: t });
         } else {
-            return { from: customFrom || todayStr, to: customTo || todayStr };
+            setAppliedBounds({ from: draftFrom, to: draftTo });
         }
     }
 
@@ -616,7 +649,7 @@ export default function DashboardPage() {
         if (activeTab === 'SESSIONS' || activeTab === 'BASKETBALL') fetchScanLogs();
         if (activeTab === 'DAILY_PASSES') fetchDailyScanMap();
         fetchBusinessInfo();
-    }, [dateRange, customFrom, customTo, activeTab, showExpenses]);
+    }, [appliedBounds.from, appliedBounds.to, activeTab, showExpenses]);
 
     useEffect(() => {
         if (activeTab === 'WARNINGS') fetchWarnings();
@@ -743,6 +776,12 @@ export default function DashboardPage() {
 
     // --- RENDER HELPERS ---
     function renderDateFilter() {
+        const hasPendingCustom = Boolean(
+            dateRange === 'CUSTOM' &&
+            draftFrom &&
+            draftTo &&
+            (draftFrom !== appliedBounds.from || draftTo !== appliedBounds.to)
+        );
         return (
             <div className="ui-filter-bar">
                 <SegmentedTabs
@@ -754,13 +793,45 @@ export default function DashboardPage() {
                         { key: 'CUSTOM', label: 'Tùy chọn' },
                     ]}
                     activeKey={dateRange}
-                    onChange={(k) => setDateRange(k as DateRange)}
+                    onChange={(k) => handleSelectDateRange(k as DateRange)}
                 />
                 {dateRange === 'CUSTOM' && (
                     <>
-                        <input type="date" className="ui-date-input" value={customFrom} onChange={e => setCustomFrom(e.target.value)} />
+                        <input
+                            ref={fromInputRef}
+                            type="date"
+                            className="ui-date-input"
+                            value={draftFrom}
+                            onChange={e => setDraftFrom(e.target.value)}
+                            onKeyDown={e => {
+                                if (e.key === 'Enter') {
+                                    e.preventDefault();
+                                    applyCustomRange();
+                                }
+                            }}
+                        />
                         <span style={{ color: 'var(--text-secondary)' }}>→</span>
-                        <input type="date" className="ui-date-input" value={customTo} onChange={e => setCustomTo(e.target.value)} />
+                        <input
+                            ref={toInputRef}
+                            type="date"
+                            className="ui-date-input"
+                            value={draftTo}
+                            onChange={e => setDraftTo(e.target.value)}
+                            onKeyDown={e => {
+                                if (e.key === 'Enter') {
+                                    e.preventDefault();
+                                    applyCustomRange();
+                                }
+                            }}
+                        />
+                        <button
+                            type="button"
+                            className={`btn btn-sm ${hasPendingCustom ? 'btn-primary' : 'btn-outline'}`}
+                            onClick={applyCustomRange}
+                            title="Chọn xong khoảng ngày và nhấn Enter để tải dữ liệu"
+                        >
+                            Áp dụng ↵
+                        </button>
                     </>
                 )}
             </div>
@@ -778,13 +849,13 @@ export default function DashboardPage() {
 
         const totalExpenses = expenses.reduce((s, e) => s + e.amount, 0);
 
-        const tableHtml = `<table><thead><tr><th>STT</th><th>Loại vé</th><th>Khách hàng</th><th>SĐT</th><th>Mã thẻ</th><th>H/T Thanh toán</th><th>Giá bán</th><th>Người bán</th><th>Thời gian</th></tr></thead><tbody>
+        const tableHtml = `<table><thead><tr><th>STT</th><th>Loại vé</th><th>Khách hàng</th>${showPhone ? '<th>SĐT</th>' : ''}<th>Mã thẻ</th><th>H/T Thanh toán</th><th>Giá bán</th><th>Người bán</th><th>Thời gian</th></tr></thead><tbody>
             ${activeRevenueTickets.map((t, i) => {
             const paymentStr = formatPaymentMethod(t.payment_method);
             const displayType = t.category === 'LESSON' ? `[Học Bơi] ${t.type_name}` : t.category === 'MULTI' ? `[Nhiều buổi] ${t.type_name}` : t.category === 'MONTHLY' ? `[Vé tháng] ${t.type_name}` : t.type_name;
-            return `<tr><td>${i + 1}</td><td>${displayType}</td><td>${t.customer_name || 'Khách lẻ'}</td><td>${t.customer_phone || ''}</td><td>${maskCardCode(t.card_code, isAdmin || false) || ''}</td><td>${paymentStr}</td><td style="text-align:right">${fmt(t.price_paid)}</td><td>${t.sold_by_name}</td><td>${fmtDateTime(t.sold_at)}</td></tr>`;
+            return `<tr><td>${i + 1}</td><td>${displayType}</td><td>${t.customer_name || 'Khách lẻ'}</td>${showPhone ? `<td>${t.customer_phone || ''}</td>` : ''}<td>${maskCardCode(t.card_code, isAdmin || false) || ''}</td><td>${paymentStr}</td><td style="text-align:right">${fmt(t.price_paid)}</td><td>${t.sold_by_name}</td><td>${fmtDateTime(t.sold_at)}</td></tr>`;
         }).join('')}
-            <tr class="total-row"><td colspan="6">TỔNG CỘNG VÉ (${activeRevenueTickets.length} vé)</td><td style="text-align:right">${fmt(totalTicketRevenue)}</td><td colspan="2"></td></tr>
+            <tr class="total-row"><td colspan="${showPhone ? 6 : 5}">TỔNG CỘNG VÉ (${activeRevenueTickets.length} vé)</td><td style="text-align:right">${fmt(totalTicketRevenue)}</td><td colspan="2"></td></tr>
             </tbody></table>
             
             ${retailItems.length > 0 ? `
@@ -838,14 +909,23 @@ export default function DashboardPage() {
                 {canExport && (
                     <div style={{ display: 'flex', gap: '8px', marginBottom: '12px' }}>
                         <button className="btn btn-secondary" onClick={() => handlePrintReport(`Báo cáo Doanh thu (${from} → ${to})`, tableHtml)}>🖨️ In A4</button>
-                        <button className="btn btn-secondary" onClick={() => exportExcel(`doanh_thu_${from}_${to}`, ['STT', 'Loại vé', 'Khách hàng', 'SĐT', 'Mã thẻ', 'H/T Thanh toán', 'Giá bán', 'Người bán', 'Thời gian'],
+                        <button className="btn btn-secondary" onClick={() => exportExcel(`doanh_thu_${from}_${to}`,
+                            showPhone
+                                ? ['STT', 'Loại vé', 'Khách hàng', 'SĐT', 'Mã thẻ', 'H/T Thanh toán', 'Giá bán', 'Người bán', 'Thời gian']
+                                : ['STT', 'Loại vé', 'Khách hàng', 'Mã thẻ', 'H/T Thanh toán', 'Giá bán', 'Người bán', 'Thời gian'],
                             activeRevenueTickets.map((t, i) => {
                                 const displayType = t.category === 'LESSON' ? `[Học Bơi] ${t.type_name}` : t.category === 'MULTI' ? `[Nhiều buổi] ${t.type_name}` : t.category === 'MONTHLY' ? `[Vé tháng] ${t.type_name}` : t.type_name;
-                                return [
-                                    String(i + 1), displayType, t.customer_name || 'Khách lẻ', t.customer_phone || '', maskCardCode(t.card_code, isAdmin || false) || '',
-                                    formatPaymentMethod(t.payment_method),
-                                    String(t.price_paid), t.sold_by_name || '', fmtDateTime(t.sold_at)
-                                ]
+                                return showPhone
+                                    ? [
+                                        String(i + 1), displayType, t.customer_name || 'Khách lẻ', t.customer_phone || '', maskCardCode(t.card_code, isAdmin || false) || '',
+                                        formatPaymentMethod(t.payment_method),
+                                        String(t.price_paid), t.sold_by_name || '', fmtDateTime(t.sold_at)
+                                    ]
+                                    : [
+                                        String(i + 1), displayType, t.customer_name || 'Khách lẻ', maskCardCode(t.card_code, isAdmin || false) || '',
+                                        formatPaymentMethod(t.payment_method),
+                                        String(t.price_paid), t.sold_by_name || '', fmtDateTime(t.sold_at)
+                                    ];
                             })
                         )}>📊 Xuất Excel</button>
                     </div>
@@ -1035,20 +1115,23 @@ export default function DashboardPage() {
     }
 
     function renderWarningsTab() {
-        const tableHtml = `<table><thead><tr><th>STT</th><th>Khách</th><th>SĐT</th><th>Mã thẻ</th><th>Loại</th><th>Lượt còn</th><th>Hết hạn</th><th>Cảnh báo</th></tr></thead><tbody>` +
+        const tableHtml = `<table><thead><tr><th>STT</th><th>Khách</th>${showPhone ? '<th>SĐT</th>' : ''}<th>Mã thẻ</th><th>Loại</th><th>Lượt còn</th><th>Hết hạn</th><th>Cảnh báo</th></tr></thead><tbody>` +
             warningTickets.map((t, i) => {
                 const warns: string[] = [];
                 if (t.remaining_sessions !== null && t.remaining_sessions <= 3) warns.push(`Còn ${t.remaining_sessions} lượt`);
                 if (t.valid_until && new Date(t.valid_until) <= new Date(Date.now() + 7 * 86400000)) warns.push('Sắp hết hạn');
-                return `<tr><td>${i + 1}</td><td>${t.customer_name || '—'}</td><td>${t.customer_phone || ''}</td><td>${maskCardCode(t.card_code, isAdmin || false) || ''}</td><td>${t.type_name}</td><td>${t.remaining_sessions ?? '∞'}</td><td>${fmtDate(t.valid_until)}</td><td style="color:red;font-weight:700">${warns.join(', ')}</td></tr>`;
+                return `<tr><td>${i + 1}</td><td>${t.customer_name || '—'}</td>${showPhone ? `<td>${t.customer_phone || ''}</td>` : ''}<td>${maskCardCode(t.card_code, isAdmin || false) || ''}</td><td>${t.type_name}</td><td>${t.remaining_sessions ?? '∞'}</td><td>${fmtDate(t.valid_until)}</td><td style="color:red;font-weight:700">${warns.join(', ')}</td></tr>`;
             }).join('') + `</tbody></table>`;
 
         return (
             <>
                 <div style={{ display: 'flex', gap: '8px', marginBottom: '12px' }}>
                     <button className="btn btn-secondary" onClick={() => handlePrintReport('Cảnh báo Khách sắp hết hạn / hết lượt', tableHtml)}>🖨️ In A4</button>
-                    <button className="btn btn-secondary" onClick={() => exportExcel('canh_bao_khach', ['STT', 'Khách', 'SĐT', 'Mã thẻ', 'Loại', 'Lượt còn', 'Hết hạn'],
-                        warningTickets.map((t, i) => [String(i + 1), t.customer_name || '—', t.customer_phone || '', maskCardCode(t.card_code, isAdmin || false) || '', t.type_name, String(t.remaining_sessions ?? '∞'), fmtDate(t.valid_until)])
+                    <button className="btn btn-secondary" onClick={() => exportExcel('canh_bao_khach',
+                        showPhone ? ['STT', 'Khách', 'SĐT', 'Mã thẻ', 'Loại', 'Lượt còn', 'Hết hạn'] : ['STT', 'Khách', 'Mã thẻ', 'Loại', 'Lượt còn', 'Hết hạn'],
+                        warningTickets.map((t, i) => showPhone
+                            ? [String(i + 1), t.customer_name || '—', t.customer_phone || '', maskCardCode(t.card_code, isAdmin || false) || '', t.type_name, String(t.remaining_sessions ?? '∞'), fmtDate(t.valid_until)]
+                            : [String(i + 1), t.customer_name || '—', maskCardCode(t.card_code, isAdmin || false) || '', t.type_name, String(t.remaining_sessions ?? '∞'), fmtDate(t.valid_until)])
                     )}>📊 Xuất Excel</button>
                 </div>
                 <div style={{ marginBottom: '12px', padding: '12px', background: '#fef3c7', borderRadius: '8px', color: '#92400e', fontSize: '13px' }}>
@@ -1061,7 +1144,7 @@ export default function DashboardPage() {
                         <table className="data-table" style={{ width: '100%', borderCollapse: 'collapse' }}>
                             <thead>
                                 <tr>
-                                    <th style={thS}>Khách</th><th style={thS}>SĐT</th><th style={thS}>Mã thẻ</th><th style={thS}>Loại</th><th style={thS}>Lượt còn</th><th style={thS}>Hết hạn</th><th style={thS}>Cảnh báo</th>
+                                    <th style={thS}>Khách</th>{showPhone && <th style={thS}>SĐT</th>}<th style={thS}>Mã thẻ</th><th style={thS}>Loại</th><th style={thS}>Lượt còn</th><th style={thS}>Hết hạn</th><th style={thS}>Cảnh báo</th>
                                 </tr>
                             </thead>
                             <tbody>
@@ -1072,7 +1155,7 @@ export default function DashboardPage() {
                                     return (
                                         <tr key={t.id} style={{ borderBottom: '1px solid var(--border-color)' }}>
                                             <td style={tdS}><strong>{t.customer_name || '—'}</strong></td>
-                                            <td style={tdS}>{t.customer_phone || '—'}</td>
+                                            {showPhone && <td style={tdS}>{t.customer_phone || '—'}</td>}
                                             <td style={tdS}><code style={{ background: 'var(--bg-hover)', padding: '2px 6px', borderRadius: '4px', fontSize: '12px' }}>{maskCardCode(t.card_code, isAdmin || false) || '—'}</code></td>
                                             <td style={tdS}>{t.type_name}</td>
                                             <td style={{ ...tdS, textAlign: 'center', color: (t.remaining_sessions !== null && t.remaining_sessions <= 3) ? '#ef4444' : '', fontWeight: 700 }}>
@@ -1321,7 +1404,7 @@ export default function DashboardPage() {
             return '—';
         };
 
-        const tableRef = `<table id="lesson-table"><thead><tr><th>#</th><th>Khách hàng</th><th>SĐT</th><th>Mã thẻ</th><th>Gói</th><th>Loại lớp</th><th>Buổi còn</th><th>Hiệu lực</th><th>Giá</th><th>Trạng thái</th><th>Ngày ĐK</th></tr></thead><tbody>${lessonTickets.map((t, i) => { const st = getLessonStatus(t); const cl = t.lesson_class_type === 'GROUP' ? 'Nhóm' : (t as any).student_count > 0 ? `1:${(t as any).student_count}` : t.lesson_class_type === 'ONE_ON_ONE' ? '1:1' : t.lesson_class_type === 'ONE_ON_TWO' ? '1:2' : 'Riêng'; return `<tr><td>${i + 1}</td><td>${t.customer_name || 'N/A'}</td><td>${t.customer_phone || ''}</td><td>${maskCardCode(t.card_code, isAdmin || false) || ''}</td><td>${t.type_name}</td><td>${cl}</td><td>${t.remaining_sessions ?? ''}/${t.total_sessions ?? ''}</td><td>${t.valid_from ? fmtDate(t.valid_from) + ' → ' + fmtDate(t.valid_until) : 'Chưa KH'}</td><td>${fmt(t.price_paid)}</td><td>${st.label}</td><td>${fmtDateTime(t.sold_at)}</td></tr>`; }).join('')}</tbody></table>`;
+        const tableRef = `<table id="lesson-table"><thead><tr><th>#</th><th>Khách hàng</th>${showPhone ? '<th>SĐT</th>' : ''}<th>Mã thẻ</th><th>Gói</th><th>Loại lớp</th><th>Buổi còn</th><th>Hiệu lực</th><th>Giá</th><th>Trạng thái</th><th>Ngày ĐK</th></tr></thead><tbody>${lessonTickets.map((t, i) => { const st = getLessonStatus(t); const cl = t.lesson_class_type === 'GROUP' ? 'Nhóm' : (t as any).student_count > 0 ? `1:${(t as any).student_count}` : t.lesson_class_type === 'ONE_ON_ONE' ? '1:1' : t.lesson_class_type === 'ONE_ON_TWO' ? '1:2' : 'Riêng'; return `<tr><td>${i + 1}</td><td>${t.customer_name || 'N/A'}</td>${showPhone ? `<td>${t.customer_phone || ''}</td>` : ''}<td>${maskCardCode(t.card_code, isAdmin || false) || ''}</td><td>${t.type_name}</td><td>${cl}</td><td>${t.remaining_sessions ?? ''}/${t.total_sessions ?? ''}</td><td>${t.valid_from ? fmtDate(t.valid_from) + ' → ' + fmtDate(t.valid_until) : 'Chưa KH'}</td><td>${fmt(t.price_paid)}</td><td>${st.label}</td><td>${fmtDateTime(t.sold_at)}</td></tr>`; }).join('')}</tbody></table>`;
 
         return (
             <div style={{ animation: 'fadeIn 0.3s ease' }}>
@@ -1333,16 +1416,26 @@ export default function DashboardPage() {
                             <button className="btn btn-ghost btn-sm" onClick={() => handlePrintReport('📚 Gói Khóa Học Bơi', tableRef)}>🖨️ In A4</button>
                             <button className="btn btn-ghost btn-sm" onClick={() => exportExcel(
                                 'goi_hoc_boi',
-                                ['#', 'Khách', 'SĐT', 'Mã thẻ', 'Gói', 'Loại lớp', 'Buổi còn', 'Hiệu lực', 'Giá', 'Trạng thái', 'Ngày ĐK'],
+                                showPhone
+                                    ? ['#', 'Khách', 'SĐT', 'Mã thẻ', 'Gói', 'Loại lớp', 'Buổi còn', 'Hiệu lực', 'Giá', 'Trạng thái', 'Ngày ĐK']
+                                    : ['#', 'Khách', 'Mã thẻ', 'Gói', 'Loại lớp', 'Buổi còn', 'Hiệu lực', 'Giá', 'Trạng thái', 'Ngày ĐK'],
                                 lessonTickets.map((t, i) => {
                                     const st = getLessonStatus(t);
-                                    return [
-                                        String(i + 1), t.customer_name || '', t.customer_phone || '', maskCardCode(t.card_code, isAdmin || false) || '',
-                                        t.type_name, classLabel(t.lesson_class_type, (t as any).student_count),
-                                        `${t.remaining_sessions ?? ''}/${t.total_sessions ?? ''}`,
-                                        t.valid_from ? `${fmtDate(t.valid_from)} → ${fmtDate(t.valid_until)}` : 'Chưa KH',
-                                        fmt(t.price_paid), st.label, fmtDateTime(t.sold_at)
-                                    ];
+                                    return showPhone
+                                        ? [
+                                            String(i + 1), t.customer_name || '', t.customer_phone || '', maskCardCode(t.card_code, isAdmin || false) || '',
+                                            t.type_name, classLabel(t.lesson_class_type, (t as any).student_count),
+                                            `${t.remaining_sessions ?? ''}/${t.total_sessions ?? ''}`,
+                                            t.valid_from ? `${fmtDate(t.valid_from)} → ${fmtDate(t.valid_until)}` : 'Chưa KH',
+                                            fmt(t.price_paid), st.label, fmtDateTime(t.sold_at)
+                                        ]
+                                        : [
+                                            String(i + 1), t.customer_name || '', maskCardCode(t.card_code, isAdmin || false) || '',
+                                            t.type_name, classLabel(t.lesson_class_type, (t as any).student_count),
+                                            `${t.remaining_sessions ?? ''}/${t.total_sessions ?? ''}`,
+                                            t.valid_from ? `${fmtDate(t.valid_from)} → ${fmtDate(t.valid_until)}` : 'Chưa KH',
+                                            fmt(t.price_paid), st.label, fmtDateTime(t.sold_at)
+                                        ];
                                 })
                             )}>📥 Excel</button>
                         </div>
@@ -1354,7 +1447,7 @@ export default function DashboardPage() {
                                 <tr>
                                     <th style={thS}>#</th>
                                     <th style={thS}>Khách hàng</th>
-                                    <th style={thS}>SĐT</th>
+                                    {showPhone && <th style={thS}>SĐT</th>}
                                     <th style={thS}>Mã thẻ</th>
                                     <th style={thS}>Gói</th>
                                     <th style={thS}>Loại lớp</th>
@@ -1367,14 +1460,14 @@ export default function DashboardPage() {
                             </thead>
                             <tbody>
                                 {lessonTickets.length === 0 ? (
-                                    <tr><td colSpan={11} style={{ textAlign: 'center', padding: '32px', color: 'var(--text-secondary)' }}>Chưa có gói khóa học nào trong khoảng thời gian này.</td></tr>
+                                    <tr><td colSpan={showPhone ? 11 : 10} style={{ textAlign: 'center', padding: '32px', color: 'var(--text-secondary)' }}>Chưa có gói khóa học nào trong khoảng thời gian này.</td></tr>
                                 ) : lessonTickets.map((t, i) => {
                                     const st = getLessonStatus(t);
                                     return (
                                         <tr key={t.id} style={{ borderBottom: '1px solid var(--border-color)' }}>
                                             <td style={tdS}>{i + 1}</td>
                                             <td style={tdS}><strong>{t.customer_name || 'N/A'}</strong></td>
-                                            <td style={tdS}>{t.customer_phone || '—'}</td>
+                                            {showPhone && <td style={tdS}>{t.customer_phone || '—'}</td>}
                                             <td style={tdS}>{t.card_code ? <code style={{ background: 'var(--bg-hover)', padding: '2px 6px', borderRadius: '4px', fontSize: '12px' }}>{t.card_code}</code> : '—'}</td>
                                             <td style={tdS}>{t.type_name}</td>
                                             <td style={tdS}><span style={{ fontSize: '12px' }}>{classLabel(t.lesson_class_type, (t as any).student_count)}</span></td>
@@ -1397,7 +1490,7 @@ export default function DashboardPage() {
                                 })}
                                 {lessonTickets.length > 0 && (
                                     <tr style={{ background: 'var(--bg-hover)', fontWeight: 700 }}>
-                                        <td colSpan={8} style={{ ...tdS, textAlign: 'right' }}>TỔNG CỘNG ({lessonTickets.length} gói)</td>
+                                        <td colSpan={showPhone ? 8 : 7} style={{ ...tdS, textAlign: 'right' }}>TỔNG CỘNG ({lessonTickets.length} gói)</td>
                                         <td style={{ ...tdS, textAlign: 'right', color: '#10b981', fontSize: '15px' }}>{fmt(lessonTickets.reduce((s, t) => s + t.price_paid, 0))}</td>
                                         <td colSpan={2} style={tdS}></td>
                                     </tr>

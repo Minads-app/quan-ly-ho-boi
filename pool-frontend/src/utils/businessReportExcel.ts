@@ -33,8 +33,9 @@ export function exportBusinessReportExcel(params: {
     prevReport: ComputedBusinessReport | null;
     bizName: string;
     userRole?: UserRole | string | null;
+    canViewPhone?: boolean;
 }) {
-    const { report, prevReport, bizName, userRole } = params;
+    const { report, prevReport, bizName, userRole, canViewPhone = true } = params;
     const showExp = report.canViewExpenses;
     const wb = XLSX.utils.book_new();
 
@@ -217,21 +218,39 @@ export function exportBusinessReportExcel(params: {
     // =========================================================================
     const s4Rows: any[][] = [
         ['CHI TIẾT VÉ & GÓI DỊCH VỤ ĐÃ BÁN'],
-        ['STT', 'Ngày bán', 'Nhóm', 'Tên vé / Gói', 'Khách hàng', 'SĐT', 'Mã thẻ', 'Giá gốc', 'Giảm giá', 'Thực thu', 'Thanh toán', 'Người bán'],
-        ...report.ticketDetails.map((t, i) => [
-            i + 1,
-            t.dateStr,
-            t.sportType === 'BASKETBALL' ? 'Bóng rổ' : t.category,
-            t.typeName,
-            t.customerName,
-            t.customerPhone,
-            maskCardCode(t.cardCode, userRole) || '',
-            t.grossAmount,
-            t.discountAmount,
-            t.pricePaid,
-            formatPaymentMethod(t.paymentMethod),
-            t.soldByName,
-        ]),
+        canViewPhone
+            ? ['STT', 'Ngày bán', 'Nhóm', 'Tên vé / Gói', 'Khách hàng', 'SĐT', 'Mã thẻ', 'Giá gốc', 'Giảm giá', 'Thực thu', 'Thanh toán', 'Người bán']
+            : ['STT', 'Ngày bán', 'Nhóm', 'Tên vé / Gói', 'Khách hàng', 'Mã thẻ', 'Giá gốc', 'Giảm giá', 'Thực thu', 'Thanh toán', 'Người bán'],
+        ...report.ticketDetails.map((t, i) =>
+            canViewPhone
+                ? [
+                    i + 1,
+                    t.dateStr,
+                    t.sportType === 'BASKETBALL' ? 'Bóng rổ' : t.category,
+                    t.typeName,
+                    t.customerName,
+                    t.customerPhone,
+                    maskCardCode(t.cardCode, userRole) || '',
+                    t.grossAmount,
+                    t.discountAmount,
+                    t.pricePaid,
+                    formatPaymentMethod(t.paymentMethod),
+                    t.soldByName,
+                ]
+                : [
+                    i + 1,
+                    t.dateStr,
+                    t.sportType === 'BASKETBALL' ? 'Bóng rổ' : t.category,
+                    t.typeName,
+                    t.customerName,
+                    maskCardCode(t.cardCode, userRole) || '',
+                    t.grossAmount,
+                    t.discountAmount,
+                    t.pricePaid,
+                    formatPaymentMethod(t.paymentMethod),
+                    t.soldByName,
+                ]
+        ),
         [],
         ['CHI TIẾT BÁN LẺ SẢN PHẨM POS'],
         ['STT', 'Ngày bán', 'Mã đơn', 'Sản phẩm', 'ĐVT', 'SL', 'Đơn giá', 'Thành tiền', 'Thanh toán', 'Người bán'],

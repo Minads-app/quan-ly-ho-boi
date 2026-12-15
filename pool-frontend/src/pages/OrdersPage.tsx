@@ -1,5 +1,5 @@
 /* eslint-disable @typescript-eslint/no-explicit-any, react-hooks/exhaustive-deps, react-hooks/rules-of-hooks */
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { supabase } from '../lib/supabase';
 import { useAuth } from '../contexts/AuthContext';
 import { getTodayLocalVN } from '../utils/helpers';
@@ -51,6 +51,20 @@ interface ProductRow {
     subtotal: number;
 }
 
+function computePresetDateBounds(range: 'TODAY' | 'THIS_MONTH' | 'LAST_MONTH'): { from: string; to: string } {
+    const now = new Date();
+    const pad = (n: number) => n.toString().padStart(2, '0');
+    const todayStr = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+    if (range === 'TODAY') return { from: todayStr, to: todayStr };
+    if (range === 'THIS_MONTH') return { from: `${now.getFullYear()}-${pad(now.getMonth() + 1)}-01`, to: todayStr };
+    const lm = new Date(now.getFullYear(), now.getMonth() - 1, 1);
+    const ld = new Date(now.getFullYear(), now.getMonth(), 0);
+    return {
+        from: `${lm.getFullYear()}-${pad(lm.getMonth() + 1)}-01`,
+        to: `${ld.getFullYear()}-${pad(ld.getMonth() + 1)}-${pad(ld.getDate())}`,
+    };
+}
+
 export default function OrdersPage() {
     const { profile } = useAuth();
     if (profile?.role !== 'ADMIN') {
@@ -61,8 +75,11 @@ export default function OrdersPage() {
     const [loading, setLoading] = useState(true);
     const [searchTerm, setSearchTerm] = useState('');
     const [dateRange, setDateRange] = useState<DateRange>('THIS_MONTH');
-    const [customFrom, setCustomFrom] = useState('');
-    const [customTo, setCustomTo] = useState('');
+    const [draftFrom, setDraftFrom] = useState('');
+    const [draftTo, setDraftTo] = useState('');
+    const [appliedBounds, setAppliedBounds] = useState<{ from: string; to: string }>(() => computePresetDateBounds('THIS_MONTH'));
+    const fromInputRef = useRef<HTMLInputElement>(null);
+    const toInputRef = useRef<HTMLInputElement>(null);
 
     const [selectedOrder, setSelectedOrder] = useState<OrderRow | null>(null);
 
@@ -95,21 +112,37 @@ export default function OrdersPage() {
 
     useEffect(() => {
         fetchOrders();
-    }, [dateRange, customFrom, customTo]);
+    }, [appliedBounds.from, appliedBounds.to]);
 
     function getDateBounds(): { from: string; to: string } {
-        const now = new Date();
-        const pad = (n: number) => n.toString().padStart(2, '0');
-        const todayStr = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+        return appliedBounds;
+    }
 
-        if (dateRange === 'TODAY') return { from: todayStr, to: todayStr };
-        if (dateRange === 'THIS_MONTH') return { from: `${now.getFullYear()}-${pad(now.getMonth() + 1)}-01`, to: todayStr };
-        if (dateRange === 'LAST_MONTH') {
-            const lm = new Date(now.getFullYear(), now.getMonth() - 1, 1);
-            const ld = new Date(now.getFullYear(), now.getMonth(), 0);
-            return { from: `${lm.getFullYear()}-${pad(lm.getMonth() + 1)}-01`, to: `${ld.getFullYear()}-${pad(ld.getMonth() + 1)}-${pad(ld.getDate())}` };
+    function handleSelectDateRange(nextRange: DateRange) {
+        setDateRange(nextRange);
+        if (nextRange !== 'CUSTOM') {
+            setAppliedBounds(computePresetDateBounds(nextRange));
         }
-        return { from: customFrom || todayStr, to: customTo || todayStr };
+    }
+
+    function applyCustomRange() {
+        if (!draftFrom) {
+            fromInputRef.current?.focus();
+            return;
+        }
+        if (!draftTo) {
+            toInputRef.current?.focus();
+            return;
+        }
+        if (draftFrom > draftTo) {
+            const f = draftTo;
+            const t = draftFrom;
+            setDraftFrom(f);
+            setDraftTo(t);
+            setAppliedBounds({ from: f, to: t });
+        } else {
+            setAppliedBounds({ from: draftFrom, to: draftTo });
+        }
     }
 
     async function fetchOrders() {
@@ -407,13 +440,45 @@ export default function OrdersPage() {
                         { key: 'CUSTOM', label: 'Tùy chọn' },
                     ]}
                     activeKey={dateRange}
-                    onChange={(k) => setDateRange(k as DateRange)}
+                    onChange={(k) => handleSelectDateRange(k as DateRange)}
                 />
                 {dateRange === 'CUSTOM' && (
                     <>
-                        <input type="date" className="ui-date-input" value={customFrom} onChange={e => setCustomFrom(e.target.value)} />
+                        <input
+                            ref={fromInputRef}
+                            type="date"
+                            className="ui-date-input"
+                            value={draftFrom}
+                            onChange={e => setDraftFrom(e.target.value)}
+                            onKeyDown={e => {
+                                if (e.key === 'Enter') {
+                                    e.preventDefault();
+                                    applyCustomRange();
+                                }
+                            }}
+                        />
                         <span style={{ color: 'var(--text-secondary)' }}>→</span>
-                        <input type="date" className="ui-date-input" value={customTo} onChange={e => setCustomTo(e.target.value)} />
+                        <input
+                            ref={toInputRef}
+                            type="date"
+                            className="ui-date-input"
+                            value={draftTo}
+                            onChange={e => setDraftTo(e.target.value)}
+                            onKeyDown={e => {
+                                if (e.key === 'Enter') {
+                                    e.preventDefault();
+                                    applyCustomRange();
+                                }
+                            }}
+                        />
+                        <button
+                            type="button"
+                            className={`btn btn-sm ${draftFrom && draftTo && (draftFrom !== appliedBounds.from || draftTo !== appliedBounds.to) ? 'btn-primary' : 'btn-outline'}`}
+                            onClick={applyCustomRange}
+                            title="Chọn xong khoảng ngày và nhấn Enter để tải dữ liệu"
+                        >
+                            Áp dụng ↵
+                        </button>
                     </>
                 )}
             </div>
