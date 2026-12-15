@@ -42,6 +42,7 @@ import AnalyticsPage from './pages/AnalyticsPage';
 import StaffPage from './pages/StaffPage';
 import CustomerPage from './pages/CustomerPage';
 import InventoryPage from './pages/InventoryPage';
+import InventoryReportPage from './pages/InventoryReportPage';
 import CashPage from './pages/CashPage';
 import OrdersPage from './pages/OrdersPage';
 import CoachManagementPage from './pages/CoachManagementPage';
@@ -70,6 +71,7 @@ const ROUTE_TITLES: Record<string, string> = {
   '/business-report': 'Kết Quả Hoạt Động Kinh Doanh',
   '/analytics': 'Biểu Đồ Phân Tích',
   '/inventory': 'Quản Lý Kho Hàng',
+  '/inventory-report': 'Báo Cáo Xuất - Nhập - Tồn Kho',
   '/orders': 'Danh Sách Hóa Đơn',
   '/cash': 'Quỹ & Phiếu Chi',
   '/staff': 'Tài Khoản Nhân Sự',
@@ -167,6 +169,7 @@ function AppRoutes() {
   const canView = (module: keyof PermissionsMatrix) => hasPermission(profile, module, 'view');
   const allowReportsPage = canViewGeneralReports(profile) || canViewRevenueReport(profile);
   const allowBusinessReport = canViewBusinessReport(profile);
+  const allowInventoryReport = profile.role === 'ADMIN' || Boolean(profile.can_manage_inventory) || allowReportsPage || allowBusinessReport;
 
   const navGroups: NavGroupConfig[] = [
     {
@@ -194,6 +197,7 @@ function AppRoutes() {
         { to: '/orders', label: 'Hóa Đơn', icon: <ReceiptIcon size={18} />, visible: profile.role === 'ADMIN' },
         { to: '/cash', label: 'Quỹ & Phiếu Chi', icon: <WalletIcon size={18} />, visible: Boolean(profile.can_create_expense || profile.role === 'ADMIN') },
         { to: '/inventory', label: 'Quản lý Kho', icon: <BoxIcon size={18} />, visible: Boolean(profile.can_manage_inventory || profile.role === 'ADMIN') },
+        { to: '/inventory-report', label: 'Xuất - Nhập - Tồn', icon: <BoxIcon size={18} />, visible: allowInventoryReport },
       ],
     },
     {
@@ -351,6 +355,10 @@ function AppRoutes() {
             <Route
               path="/inventory"
               element={profile.can_manage_inventory || profile.role === 'ADMIN' ? <InventoryPage /> : <Navigate to="/pos" />}
+            />
+            <Route
+              path="/inventory-report"
+              element={allowInventoryReport ? <InventoryReportPage /> : <Navigate to="/pos" />}
             />
             <Route
               path="/cash"

@@ -5,6 +5,7 @@ import { useAuth } from '../contexts/AuthContext';
 import type { RetailProduct, InventoryAudit } from '../types';
 import * as XLSX from 'xlsx';
 import { PageHeader, SegmentedTabs } from '../components/ui';
+import InventoryMovementReport from '../components/InventoryMovementReport';
 import { canViewExpensesReport } from '../utils/helpers';
 
 interface InventoryLog {
@@ -33,7 +34,7 @@ export default function InventoryPage() {
     const [logs, setLogs] = useState<InventoryLog[]>([]);
     const [audits, setAudits] = useState<InventoryAudit[]>([]);
     const [loading, setLoading] = useState(true);
-    const [activeTab, setActiveTab] = useState<'STOCK' | 'HISTORY' | 'CATALOG' | 'AUDITS'>('STOCK');
+    const [activeTab, setActiveTab] = useState<'STOCK' | 'REPORT' | 'HISTORY' | 'CATALOG' | 'AUDITS'>('STOCK');
 
     // Slip state
     const [slipMode, setSlipMode] = useState<'IMPORT' | 'EXPORT' | 'AUDIT' | null>(null);
@@ -1276,13 +1277,14 @@ export default function InventoryPage() {
                 <SegmentedTabs
                     tabs={[
                         { key: 'STOCK', label: 'Danh sách Tồn kho', icon: '📦' },
+                        { key: 'REPORT', label: 'Báo cáo Xuất - Nhập - Tồn', icon: '📊' },
                         { key: 'HISTORY', label: 'Lịch sử Nhập/Xuất', icon: '🔄' },
                         { key: 'AUDITS', label: 'Phiếu Kiểm Kho', icon: '📝' },
                         { key: 'CATALOG', label: 'Danh mục Sản phẩm', icon: '🛍️' },
                     ]}
                     activeKey={activeTab}
                     onChange={(k) => {
-                        const tab = k as 'STOCK' | 'HISTORY' | 'CATALOG' | 'AUDITS';
+                        const tab = k as 'STOCK' | 'REPORT' | 'HISTORY' | 'CATALOG' | 'AUDITS';
                         setActiveTab(tab);
                         if (tab === 'HISTORY') fetchLogs();
                         if (tab === 'AUDITS') fetchAudits();
@@ -1290,7 +1292,9 @@ export default function InventoryPage() {
                 />
             </div>
 
-            {loading ? (
+            {activeTab === 'REPORT' ? (
+                <InventoryMovementReport embedded bizInfo={bizInfo} />
+            ) : loading ? (
                 <div className="page-loading">Đang tải...</div>
             ) : (
                 <div className="dashboard-content-card">

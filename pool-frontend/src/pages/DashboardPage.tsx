@@ -430,14 +430,15 @@ export default function DashboardPage() {
 
         const { data, error } = await fetchAllSupabaseRows<any>((fromIdx, toIdx) =>
             supabase
-                .from('orders')
+                .from('order_items')
                 .select(`
-                    id, created_at, payment_method, created_by,
-                    profiles:created_by(full_name),
-                    order_items!inner(id, quantity, subtotal, products!inner(name))
+                    id, product_id, quantity, subtotal, created_at,
+                    products(name),
+                    orders!inner(id, created_at, payment_method, created_by, profiles:created_by(full_name))
                 `)
-                .gte('created_at', from + 'T00:00:00+07:00')
-                .lte('created_at', to + 'T23:59:59+07:00')
+                .not('product_id', 'is', null)
+                .gte('orders.created_at', from + 'T00:00:00+07:00')
+                .lte('orders.created_at', to + 'T23:59:59+07:00')
                 .order('created_at', { ascending: false })
                 .order('id', { ascending: true })
                 .range(fromIdx, toIdx)
@@ -448,22 +449,21 @@ export default function DashboardPage() {
         } else {
             const mapped: RetailRow[] = [];
 
-            (data || []).forEach((order: any) => {
-                const items = order.order_items || [];
+            (data || []).forEach((item: any) => {
+                const ord = Array.isArray(item.orders) ? item.orders[0] : item.orders;
+                const prod = Array.isArray(item.products) ? item.products[0] : item.products;
+                if (!ord || !prod) return;
+                const ordProfile = Array.isArray(ord.profiles) ? ord.profiles[0] : ord.profiles;
 
-                items.forEach((item: any) => {
-                    if (item.products) {
-                        mapped.push({
-                            id: item.id,
-                            product_name: item.products.name,
-                            quantity: item.quantity,
-                            subtotal: item.subtotal,
-                            sold_at: order.created_at,
-                            sold_by_name: order.profiles?.full_name || '—',
-                            created_by_id: order.created_by,
-                            payment_method: order.payment_method || 'CASH'
-                        });
-                    }
+                mapped.push({
+                    id: item.id,
+                    product_name: prod.name,
+                    quantity: item.quantity,
+                    subtotal: item.subtotal,
+                    sold_at: ord.created_at || item.created_at,
+                    sold_by_name: ordProfile?.full_name || '—',
+                    created_by_id: ord.created_by,
+                    payment_method: ord.payment_method || 'CASH'
                 });
             });
             setRetailItems(mapped);

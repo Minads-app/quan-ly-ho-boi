@@ -247,7 +247,7 @@ export default function BusinessReportPage() {
                 showExpenses ? fetchPnLTaxConfig() : Promise.resolve({ ratePct: 0, basis: 'PROFIT' as PnLTaxBasis }),
                 showExpenses ? fetchAccountingMonths(monthsInCurrentBounds) : Promise.resolve({}),
                 fetchBusinessReportRawData(bounds, showExpenses),
-                comparePrev ? fetchBusinessReportRawData(prevBounds, showExpenses) : Promise.resolve(null),
+                comparePrev ? fetchBusinessReportRawData(prevBounds, showExpenses, { skipDeferred: true }) : Promise.resolve(null),
             ]);
 
             setBizInfo({
@@ -1128,6 +1128,11 @@ export default function BusinessReportPage() {
                 <div className="page-loading">Đang tổng hợp dữ liệu Báo cáo Kinh doanh...</div>
             ) : (
                 <>
+                    {report.warnings.length > 0 && (
+                        <div className="alert alert-error" style={{ marginBottom: '16px' }}>
+                            ⚠️ Một số nguồn dữ liệu tải chưa đầy đủ: {report.warnings.join(' · ')}
+                        </div>
+                    )}
                     {/* =========================================================
                         PHÂN HỆ 1: TỔNG QUAN ĐIỀU HÀNH (EXECUTIVE OVERVIEW)
                        ========================================================= */}

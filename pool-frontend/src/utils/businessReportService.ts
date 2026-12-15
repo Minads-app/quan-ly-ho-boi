@@ -192,6 +192,7 @@ export interface BusinessReportRawData {
     scanLogsCount: number;
     basketballScansCount: number;
     deferredPackages: DeferredPackageSummary;
+    warnings: string[];
 }
 
 export interface ComputedBusinessReport {
@@ -271,6 +272,7 @@ export interface ComputedBusinessReport {
     shiftExpenseDetails: ShiftExpenseRow[];
     deferredPackages: DeferredPackageSummary;
     matrixPoints: PeriodMatrixPoint[];
+    warnings: string[];
 }
 
 const pad = (n: number) => String(n).padStart(2, '0');
@@ -414,19 +416,24 @@ function estimateTicketDiscount(pricePaid: number, promo: any): number {
 /** Tải toàn bộ dữ liệu thô cho 1 kỳ báo cáo (an toàn theo quyền xem chi phí). */
 export async function fetchBusinessReportRawData(
     bounds: PeriodBounds,
-    canViewExpenses: boolean
+    canViewExpenses: boolean,
+    fetchOpts?: { skipDeferred?: boolean }
 ): Promise<BusinessReportRawData> {
     const { from, to } = bounds;
     const fromIso = `${from}T00:00:00+07:00`;
     const toIso = `${to}T23:59:59.999+07:00`;
+    const warnings: string[] = [];
 
-    // 1. Vé bán & vé hủy trong kỳ, đơn POS, sản phẩm, giao dịch tài chính, scan logs, gói tồn
+    const emptyDeferredRes = { data: [] as any[], error: null };
+
+    // 1. Vé bán & vé hủy trong kỳ, dòng bán lẻ POS (truy vấn trực tiếp order_items), danh mục sản phẩm, thu/chi, đếm lượt check-in, gói tồn
     const [
         ticketsRes,
-        ordersRes,
+        retailRes,
         productsRes,
         finTxsAll,
-        scanRes,
+        totalScanCountRes,
+        basketballScanCountRes,
         deferredRes,
     ] = await Promise.all([
         fetchAllSupabaseRows<any>((fromIdx, toIdx) =>
@@ -449,78 +456,97 @@ export async function fetchBusinessReportRawData(
         ),
         fetchAllSupabaseRows<any>((fromIdx, toIdx) =>
             supabase
-                .from('orders')
+                .from('order_items')
                 .select(`
-                    id, created_at, payment_method, created_by,
-                    profiles:created_by(full_name),
-                    order_items!inner(id, product_id, quantity, unit_price, subtotal, products!inner(id, name, unit))
+                    id, order_id, product_id, quantity, unit_price, subtotal, created_at,
+                    orders!inner(id, created_at, payment_method, created_by, profiles:created_by(full_name))
                 `)
-                .gte('created_at', fromIso)
-                .lte('created_at', toIso)
+                .not('product_id', 'is', null)
+                .gte('orders.created_at', fromIso)
+                .lte('orders.created_at', toIso)
                 .order('created_at', { ascending: false })
                 .order('id', { ascending: true })
                 .range(fromIdx, toIdx)
         ),
         supabase.from('products').select('*'),
         fetchFinancialTransactions(from, to),
-        fetchAllSupabaseRows<any>((fromIdx, toIdx) =>
-            supabase
-                .from('scan_logs')
-                .select(`id, device_id, tickets(ticket_types(sport_type))`)
-                .eq('direction', 'IN')
-                .eq('success', true)
-                .gte('scanned_at', fromIso)
-                .lte('scanned_at', toIso)
-                .order('scanned_at', { ascending: false })
-                .order('id', { ascending: true })
-                .range(fromIdx, toIdx)
-        ),
-        fetchAllSupabaseRows<any>((fromIdx, toIdx) =>
-            supabase
-                .from('tickets')
-                .select(`
-                    id, price_paid, remaining_sessions, total_sessions, status, valid_until,
-                    ticket_types!inner(category)
-                `)
-                .in('ticket_types.category', ['MONTHLY', 'MULTI', 'LESSON'])
-                .not('status', 'in', '("EXPIRED","CANCELLED")')
-                .gt('price_paid', 0)
-                .order('id', { ascending: true })
-                .range(fromIdx, toIdx)
-        ),
+        supabase
+            .from('scan_logs')
+            .select('id', { count: 'exact', head: true })
+            .eq('direction', 'IN')
+            .eq('success', true)
+            .gte('scanned_at', fromIso)
+            .lte('scanned_at', toIso),
+        supabase
+            .from('scan_logs')
+            .select('id', { count: 'exact', head: true })
+            .eq('direction', 'IN')
+            .eq('success', true)
+            .eq('device_id', 'BASKETBALL_POS')
+            .gte('scanned_at', fromIso)
+            .lte('scanned_at', toIso),
+        fetchOpts?.skipDeferred
+            ? Promise.resolve(emptyDeferredRes)
+            : fetchAllSupabaseRows<any>((fromIdx, toIdx) =>
+                supabase
+                    .from('tickets')
+                    .select(`
+                        id, price_paid, remaining_sessions, total_sessions, status, valid_until,
+                        ticket_types!inner(category)
+                    `)
+                    .in('ticket_types.category', ['MONTHLY', 'MULTI', 'LESSON'])
+                    .not('status', 'in', '("EXPIRED","CANCELLED")')
+                    .gt('price_paid', 0)
+                    .order('id', { ascending: true })
+                    .range(fromIdx, toIdx)
+            ),
     ]);
 
-    // Map giá vốn sản phẩm an toàn (kể cả khi DB chưa có cột cost_price)
-    const productCostMap: Record<string, number> = {};
-    const productUnitMap: Record<string, string> = {};
+    if (ticketsRes.error) {
+        console.error('Lỗi tải dữ liệu vé:', ticketsRes.error);
+        warnings.push(`Lỗi tải dữ liệu vé: ${ticketsRes.error.message || 'Không xác định'}`);
+    }
+    if (retailRes.error) {
+        console.error('Lỗi tải dữ liệu bán lẻ POS:', retailRes.error);
+        warnings.push(`Lỗi tải dữ liệu bán lẻ POS: ${retailRes.error.message || 'Không xác định'}`);
+    }
+    if (productsRes.error) {
+        console.error('Lỗi tải danh mục sản phẩm:', productsRes.error);
+        warnings.push(`Lỗi tải danh mục sản phẩm: ${productsRes.error.message || 'Không xác định'}`);
+    }
+
+    // Map sản phẩm & giá vốn trong bộ nhớ (kể cả khi DB chưa có cột cost_price)
+    const productMap: Record<string, any> = {};
     for (const p of (productsRes.data || []) as any[]) {
-        productCostMap[p.id] = canViewExpenses ? (Number(p.cost_price) || 0) : 0;
-        productUnitMap[p.id] = p.unit || 'món';
+        productMap[p.id] = p;
     }
 
     const retailItems: RetailSaleDetailRow[] = [];
-    for (const ord of (ordersRes.data || []) as any[]) {
-        const soldByName = ord.profiles?.full_name || '—';
-        for (const item of ord.order_items || []) {
-            if (!item.products || !item.product_id) continue;
-            const qty = Number(item.quantity) || 0;
-            const unitCost = productCostMap[item.product_id] || 0;
-            retailItems.push({
-                id: item.id,
-                orderId: ord.id,
-                soldAt: ord.created_at,
-                dateStr: toVNDateStr(ord.created_at),
-                productId: item.product_id,
-                productName: item.products.name,
-                unit: item.products.unit || productUnitMap[item.product_id] || 'món',
-                quantity: qty,
-                unitPrice: Number(item.unit_price) || 0,
-                subtotal: Number(item.subtotal) || 0,
-                cogsTotal: canViewExpenses ? unitCost * qty : 0,
-                paymentMethod: ord.payment_method || 'CASH',
-                soldByName,
-            });
-        }
+    for (const item of (retailRes.data || []) as any[]) {
+        if (!item.product_id) continue;
+        const ord = Array.isArray(item.orders) ? item.orders[0] : item.orders;
+        if (!ord) continue;
+        const prod = productMap[item.product_id];
+        const qty = Number(item.quantity) || 0;
+        const unitCost = canViewExpenses ? (Number(prod?.cost_price) || 0) : 0;
+        const soldAt = ord.created_at || item.created_at;
+        const ordProfile = Array.isArray(ord.profiles) ? ord.profiles[0] : ord.profiles;
+
+        retailItems.push({
+            id: item.id,
+            orderId: ord.id || item.order_id,
+            soldAt,
+            dateStr: toVNDateStr(soldAt),
+            productId: item.product_id,
+            productName: prod?.name || 'Sản phẩm POS',
+            unit: prod?.unit || 'món',
+            quantity: qty,
+            unitPrice: Number(item.unit_price) || 0,
+            subtotal: Number(item.subtotal) || 0,
+            cogsTotal: canViewExpenses ? unitCost * qty : 0,
+            paymentMethod: ord.payment_method || 'CASH',
+            soldByName: ordProfile?.full_name || '—',
+        });
     }
 
     const allTickets = (ticketsRes.data || []) as any[];
@@ -531,11 +557,8 @@ export async function fetchBusinessReportRawData(
         ? finTxsAll
         : finTxsAll.filter(tx => tx.type === 'INCOME');
 
-    // Scan logs
-    const scans = (scanRes.data || []) as any[];
-    const basketballScansCount = scans.filter(
-        s => s.device_id === 'BASKETBALL_POS' || s.tickets?.ticket_types?.sport_type === 'BASKETBALL'
-    ).length;
+    const scanLogsCount = totalScanCountRes.count || 0;
+    const basketballScansCount = basketballScanCountRes.count || 0;
 
     // Deferred packages summary
     const todayVN = getTodayLocalVN();
@@ -642,14 +665,15 @@ export async function fetchBusinessReportRawData(
         coachAttendances,
         coachPrivateCheckins,
         coachesMap,
-        scanLogsCount: scans.length,
-        basketballScansCount: basketballScansCount,
+        scanLogsCount,
+        basketballScansCount,
         deferredPackages: {
             totalActivePackages,
             totalRemainingSessions,
             estimatedDeferredValue,
             byCategory: Object.values(defCatMap),
         },
+        warnings,
     };
 }
 
@@ -1286,5 +1310,6 @@ export function computeBusinessReport(
         shiftExpenseDetails: raw.shiftExpenses,
         deferredPackages: raw.deferredPackages,
         matrixPoints,
+        warnings: raw.warnings,
     };
 }
