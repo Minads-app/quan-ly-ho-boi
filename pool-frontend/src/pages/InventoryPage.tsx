@@ -5,6 +5,7 @@ import { useAuth } from '../contexts/AuthContext';
 import type { RetailProduct, InventoryAudit } from '../types';
 import * as XLSX from 'xlsx';
 import { PageHeader, SegmentedTabs } from '../components/ui';
+import { canViewExpensesReport } from '../utils/helpers';
 
 interface InventoryLog {
     id: string;
@@ -27,6 +28,7 @@ const DEFAULT_UNIT_OPTIONS = ['cái', 'chai', 'ly', 'hộp', 'bộ', 'đôi', 'g
 
 export default function InventoryPage() {
     const { profile } = useAuth();
+    const showCostPrice = canViewExpensesReport(profile);
     const [products, setProducts] = useState<RetailProduct[]>([]);
     const [logs, setLogs] = useState<InventoryLog[]>([]);
     const [audits, setAudits] = useState<InventoryAudit[]>([]);
@@ -48,6 +50,7 @@ export default function InventoryPage() {
     const [editingProduct, setEditingProduct] = useState<RetailProduct | null>(null);
     const [prodName, setProdName] = useState('');
     const [prodPrice, setProdPrice] = useState(0);
+    const [prodCostPrice, setProdCostPrice] = useState(0);
     const [prodUnit, setProdUnit] = useState('cái');
     const [saving, setSaving] = useState(false);
 
@@ -56,6 +59,7 @@ export default function InventoryPage() {
     const [variantParent, setVariantParent] = useState<RetailProduct | null>(null);
     const [varSku, setVarSku] = useState('');
     const [varPrice, setVarPrice] = useState(0);
+    const [varCostPrice, setVarCostPrice] = useState(0);
     const [editingVariant, setEditingVariant] = useState<RetailProduct | null>(null);
 
     // Variant selection for Slip (Import/Export)
@@ -562,6 +566,7 @@ export default function InventoryPage() {
         setEditingProduct(null);
         setProdName('');
         setProdPrice(0);
+        setProdCostPrice(0);
         setProdUnit('cái');
         setShowProductModal(true);
     }
@@ -570,6 +575,7 @@ export default function InventoryPage() {
         setEditingProduct(p);
         setProdName(p.name);
         setProdPrice(p.price);
+        setProdCostPrice(p.cost_price || 0);
         setProdUnit(p.unit || 'cái');
         setShowProductModal(true);
     }
@@ -582,11 +588,18 @@ export default function InventoryPage() {
     async function handleSaveProduct(e: React.FormEvent) {
         e.preventDefault();
         setSaving(true);
-        const payload = { name: prodName, price: prodPrice, unit: prodUnit };
-        if (editingProduct) {
-            await supabase.from('products').update(payload).eq('id', editingProduct.id);
-        } else {
-            await supabase.from('products').insert([payload]);
+        const basePayload = { name: prodName, price: prodPrice, unit: prodUnit };
+        const fullPayload = showCostPrice ? { ...basePayload, cost_price: Math.max(0, Number(prodCostPrice) || 0) } : basePayload;
+        const res = editingProduct
+            ? await supabase.from('products').update(fullPayload).eq('id', editingProduct.id)
+            : await supabase.from('products').insert([fullPayload]);
+
+        if (res.error && res.error.message?.toLowerCase().includes('cost_price')) {
+            if (editingProduct) {
+                await supabase.from('products').update(basePayload).eq('id', editingProduct.id);
+            } else {
+                await supabase.from('products').insert([basePayload]);
+            }
         }
         setShowProductModal(false);
         setSaving(false);
@@ -609,6 +622,7 @@ export default function InventoryPage() {
         setEditingVariant(null);
         setVarSku('');
         setVarPrice(parent.price);
+        setVarCostPrice(parent.cost_price || 0);
         setShowVariantModal(true);
     }
 
@@ -617,6 +631,7 @@ export default function InventoryPage() {
         setEditingVariant(variant);
         setVarSku(variant.sku || '');
         setVarPrice(variant.price);
+        setVarCostPrice(variant.cost_price || 0);
         setShowVariantModal(true);
     }
 
@@ -626,18 +641,27 @@ export default function InventoryPage() {
         setSaving(true);
 
         const variantName = `${variantParent.name} — ${varSku}`;
-        const payload = {
+        const basePayload = {
             name: variantName,
             sku: varSku,
             price: varPrice,
             unit: variantParent.unit,
             parent_id: variantParent.id,
         };
+        const fullPayload = showCostPrice
+            ? { ...basePayload, cost_price: Math.max(0, Number(varCostPrice) || 0) }
+            : basePayload;
 
-        if (editingVariant) {
-            await supabase.from('products').update({ ...payload }).eq('id', editingVariant.id);
-        } else {
-            await supabase.from('products').insert([payload]);
+        const res = editingVariant
+            ? await supabase.from('products').update(fullPayload).eq('id', editingVariant.id)
+            : await supabase.from('products').insert([fullPayload]);
+
+        if (res.error && res.error.message?.toLowerCase().includes('cost_price')) {
+            if (editingVariant) {
+                await supabase.from('products').update(basePayload).eq('id', editingVariant.id);
+            } else {
+                await supabase.from('products').insert([basePayload]);
+            }
         }
 
         setShowVariantModal(false);
@@ -1444,6 +1468,7 @@ export default function InventoryPage() {
                                         <tr>
                                             <th>Tên sản phẩm</th>
                                             <th>Giá bán</th>
+                                            {showCostPrice && <th>Giá vốn</th>}
                                             <th>Đơn vị</th>
                                             <th>Tồn kho</th>
                                             <th>Biến thể</th>
@@ -1461,6 +1486,11 @@ export default function InventoryPage() {
                                                         <td className="tabular-nums" style={{ fontWeight: 600, color: 'var(--accent-green)' }}>
                                                             {p.price.toLocaleString('vi-VN')}đ
                                                         </td>
+                                                        {showCostPrice && (
+                                                            <td className="tabular-nums" style={{ color: 'var(--text-secondary)' }}>
+                                                                {(p.cost_price || 0).toLocaleString('vi-VN')}đ
+                                                            </td>
+                                                        )}
                                                         <td>{p.unit}</td>
                                                         <td>
                                                             {variants.length > 0
@@ -1496,7 +1526,7 @@ export default function InventoryPage() {
                                             );
                                         })}
                                         {parentProducts.length === 0 && (
-                                            <tr><td colSpan={7} style={{ textAlign: 'center' }}>Chưa có sản phẩm nào.</td></tr>
+                                            <tr><td colSpan={showCostPrice ? 8 : 7} style={{ textAlign: 'center' }}>Chưa có sản phẩm nào.</td></tr>
                                         )}
                                     </tbody>
                                 </table>
@@ -1523,6 +1553,12 @@ export default function InventoryPage() {
                                         <label>Giá bán (VND)</label>
                                         <input type="number" min="0" required value={prodPrice} onChange={e => setProdPrice(Number(e.target.value))} />
                                     </div>
+                                    {showCostPrice && (
+                                        <div className="form-group">
+                                            <label>Giá vốn nhập (VND)</label>
+                                            <input type="number" min="0" value={prodCostPrice} onChange={e => setProdCostPrice(Number(e.target.value))} />
+                                        </div>
+                                    )}
                                     <div className="form-group">
                                         <label>Đơn vị tính</label>
                                         <div style={{ position: 'relative' }}>
@@ -1609,6 +1645,12 @@ export default function InventoryPage() {
                                     <label>Giá bán riêng (VND) — để giá gốc nếu giống</label>
                                     <input type="number" min="0" required value={varPrice} onChange={e => setVarPrice(Number(e.target.value))} />
                                 </div>
+                                {showCostPrice && (
+                                    <div className="form-group">
+                                        <label>Giá vốn nhập (VND)</label>
+                                        <input type="number" min="0" value={varCostPrice} onChange={e => setVarCostPrice(Number(e.target.value))} />
+                                    </div>
+                                )}
                                 <div style={{ fontSize: '12px', color: '#64748b', marginBottom: '16px', background: '#f8fafc', padding: '10px 12px', borderRadius: '8px' }}>
                                     💡 Tên biến thể sẽ tự động tạo: <strong>"{variantParent.name} — {varSku || '...'}"</strong>
                                 </div>

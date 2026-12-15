@@ -4,7 +4,13 @@ import { supabase } from './lib/supabase';
 import { AuthProvider, useAuth } from './contexts/AuthContext';
 import { ThemeProvider } from './contexts/ThemeContext';
 import { ThemeToggleButton } from './components/ui';
-import { fetchBusinessSettings, hasPermission } from './utils/helpers';
+import {
+  canViewBusinessReport,
+  canViewGeneralReports,
+  canViewRevenueReport,
+  fetchBusinessSettings,
+  hasPermission,
+} from './utils/helpers';
 import type { PermissionsMatrix } from './types';
 import {
   AwardIcon,
@@ -31,6 +37,7 @@ import POSPage from './pages/POSPage';
 import GateCheckPage from './pages/GateCheckPage';
 import SettingsPage from './pages/SettingsPage';
 import DashboardPage from './pages/DashboardPage';
+import BusinessReportPage from './pages/BusinessReportPage';
 import AnalyticsPage from './pages/AnalyticsPage';
 import StaffPage from './pages/StaffPage';
 import CustomerPage from './pages/CustomerPage';
@@ -60,6 +67,7 @@ const ROUTE_TITLES: Record<string, string> = {
   '/gate': 'Soát Vé Cổng Kiểm Soát',
   '/customers': 'Khách Hàng & Gói Thẻ',
   '/dashboard': 'Báo Cáo Hoạt Động',
+  '/business-report': 'Kết Quả Hoạt Động Kinh Doanh',
   '/analytics': 'Biểu Đồ Phân Tích',
   '/inventory': 'Quản Lý Kho Hàng',
   '/orders': 'Danh Sách Hóa Đơn',
@@ -157,6 +165,8 @@ function AppRoutes() {
   }
 
   const canView = (module: keyof PermissionsMatrix) => hasPermission(profile, module, 'view');
+  const allowReportsPage = canViewGeneralReports(profile) || canViewRevenueReport(profile);
+  const allowBusinessReport = canViewBusinessReport(profile);
 
   const navGroups: NavGroupConfig[] = [
     {
@@ -178,8 +188,9 @@ function AppRoutes() {
     {
       title: 'Tài chính & Kho',
       items: [
-        { to: '/dashboard', label: 'Báo Cáo', icon: <ChartBarIcon size={18} />, visible: canView('reports') },
-        { to: '/analytics', label: 'Biểu Đồ', icon: <TrendingUpIcon size={18} />, visible: canView('reports') },
+        { to: '/dashboard', label: 'Báo Cáo', icon: <ChartBarIcon size={18} />, visible: allowReportsPage },
+        { to: '/business-report', label: 'Kết Quả Kinh Doanh', icon: <BanknoteIcon size={18} />, visible: allowBusinessReport },
+        { to: '/analytics', label: 'Biểu Đồ', icon: <TrendingUpIcon size={18} />, visible: allowReportsPage },
         { to: '/orders', label: 'Hóa Đơn', icon: <ReceiptIcon size={18} />, visible: profile.role === 'ADMIN' },
         { to: '/cash', label: 'Quỹ & Phiếu Chi', icon: <WalletIcon size={18} />, visible: Boolean(profile.can_create_expense || profile.role === 'ADMIN') },
         { to: '/inventory', label: 'Quản lý Kho', icon: <BoxIcon size={18} />, visible: Boolean(profile.can_manage_inventory || profile.role === 'ADMIN') },
@@ -332,8 +343,9 @@ function AppRoutes() {
             <Route path="/pos" element={canView('pos') ? <POSPage /> : <Navigate to="/gate" />} />
             <Route path="/customers" element={canView('customers') ? <CustomerPage /> : <Navigate to="/pos" />} />
             <Route path="/gate" element={canView('gate') ? <GateCheckPage /> : <Navigate to="/pos" />} />
-            <Route path="/dashboard" element={canView('reports') ? <DashboardPage /> : <Navigate to="/pos" />} />
-            <Route path="/analytics" element={canView('reports') ? <AnalyticsPage /> : <Navigate to="/pos" />} />
+            <Route path="/dashboard" element={allowReportsPage ? <DashboardPage /> : allowBusinessReport ? <Navigate to="/business-report" /> : <Navigate to="/pos" />} />
+            <Route path="/business-report" element={allowBusinessReport ? <BusinessReportPage /> : <Navigate to="/pos" />} />
+            <Route path="/analytics" element={allowReportsPage ? <AnalyticsPage /> : <Navigate to="/pos" />} />
             <Route path="/staff" element={canView('staff') ? <StaffPage /> : <Navigate to="/pos" />} />
             <Route path="/settings" element={canView('settings') ? <SettingsPage /> : <Navigate to="/pos" />} />
             <Route
@@ -359,11 +371,13 @@ function AppRoutes() {
                   to={
                     profile.role === 'COACH'
                       ? '/my-students'
-                      : canView('reports')
+                      : allowReportsPage
                         ? '/dashboard'
-                        : canView('gate')
-                          ? '/gate'
-                          : '/pos'
+                        : allowBusinessReport
+                          ? '/business-report'
+                          : canView('gate')
+                            ? '/gate'
+                            : '/pos'
                   }
                 />
               }

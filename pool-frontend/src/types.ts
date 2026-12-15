@@ -9,7 +9,13 @@ export interface PermissionsMatrix {
     gate: { view: boolean };
     customers: { view: boolean; create: boolean; edit: boolean; delete: boolean };
     packages: { view: boolean; create: boolean; edit: boolean; delete: boolean };
-    reports: { view: boolean; export: boolean };
+    reports: {
+        view: boolean;
+        export: boolean;
+        view_revenue?: boolean;
+        view_pnl?: boolean;
+        view_expenses?: boolean;
+    };
     staff: { view: boolean; create: boolean; edit: boolean; delete: boolean };
     settings: { view: boolean; edit: boolean };
 }
@@ -176,6 +182,7 @@ export interface RetailProduct {
     id: string;
     name: string;
     price: number;
+    cost_price?: number;
     stock_quantity: number;
     is_active: boolean;
     sku: string | null;
@@ -315,4 +322,19 @@ export interface FinancialTransaction {
     created_by_name?: string | null;
     created_at: string;
     updated_at?: string;
+}
+
+export type PnLTaxBasis = 'PROFIT' | 'REVENUE';
+
+export interface PnLTaxConfig {
+    ratePct: number;
+    basis: PnLTaxBasis;
+}
+
+export interface AccountingMonth {
+    month: string; // YYYY-MM
+    status: 'OPEN' | 'CLOSED';
+    closed_at?: string | null;
+    closed_by?: string | null;
+    note?: string | null;
 }

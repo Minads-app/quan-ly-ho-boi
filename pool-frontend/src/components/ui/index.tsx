@@ -62,7 +62,7 @@ export function StatCard({
 }: {
   label: string;
   value: string | number;
-  subtext?: string;
+  subtext?: ReactNode;
   tone?: StatTone;
   icon?: ReactNode;
 }) {

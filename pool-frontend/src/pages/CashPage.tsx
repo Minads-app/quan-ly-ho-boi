@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { supabase } from '../lib/supabase';
 import { useAuth } from '../contexts/AuthContext';
-import PnLReportTab from '../components/PnLReportTab';
-import { PageHeader, SegmentedTabs, StatCard } from '../components/ui';
-import { fetchBusinessSettings, getTodayLocalVN } from '../utils/helpers';
+import { PageHeader, StatCard } from '../components/ui';
+import { getTodayLocalVN } from '../utils/helpers';
 
 interface Expense {
     id: string;
@@ -18,7 +18,6 @@ export default function CashPage() {
     const { profile } = useAuth();
     const isAdmin = profile?.role === 'ADMIN';
 
-    const [activeMode, setActiveMode] = useState<'SHIFT_CASH' | 'ADMIN_ACCOUNTING'>('SHIFT_CASH');
     const [expenses, setExpenses] = useState<Expense[]>([]);
     const [loading, setLoading] = useState(true);
 
@@ -33,13 +32,6 @@ export default function CashPage() {
     const [amount, setAmount] = useState<number | ''>('');
     const [reason, setReason] = useState('');
     const [isSaving, setIsSaving] = useState(false);
-
-    const [bizInfo, setBizInfo] = useState<{ name: string; address: string; phone: string; logo: string }>({
-        name: 'Hệ Thống Vé Bơi',
-        address: '',
-        phone: '',
-        logo: '',
-    });
 
     async function fetchCashData() {
         setLoading(true);
@@ -88,16 +80,6 @@ export default function CashPage() {
                 }
             }
             setTotalThu(cashTicketSum + cashRetailSum);
-
-            if (isAdmin) {
-                const info = await fetchBusinessSettings();
-                setBizInfo({
-                    name: info.business_name || 'Hệ Thống Vé Bơi',
-                    address: info.business_address || '',
-                    phone: info.business_phone || '',
-                    logo: info.business_logo || '',
-                });
-            }
         } catch (e) {
             console.error(e);
         }
@@ -105,8 +87,8 @@ export default function CashPage() {
     }
 
     useEffect(() => {
+        // eslint-disable-next-line react-hooks/set-state-in-effect
         fetchCashData();
-        // eslint-disable-next-line react-hooks/exhaustive-deps
     }, []);
 
     function openExpenseModal() {
@@ -184,62 +166,6 @@ export default function CashPage() {
         setIsSaving(false);
     }
 
-    function handlePrintReport(title: string, tableHtml: string) {
-        const now = new Date();
-        const printDate = now.toLocaleDateString('vi-VN', { day: '2-digit', month: '2-digit', year: 'numeric' });
-        const iframe = document.createElement('iframe');
-        iframe.style.position = 'fixed';
-        iframe.style.right = '0';
-        iframe.style.bottom = '0';
-        iframe.style.width = '0';
-        iframe.style.height = '0';
-        iframe.style.border = 'none';
-        document.body.appendChild(iframe);
-        const win = iframe.contentWindow;
-        if (!win) {
-            document.body.removeChild(iframe);
-            return;
-        }
-        win.document.open();
-        win.document.write(`<!DOCTYPE html><html><head><meta charset="utf-8"><title>${title}</title>
-        <style>
-            @page { size: A4 landscape; margin: 10mm; }
-            * { margin: 0; padding: 0; box-sizing: border-box; }
-            body { font-family: 'Times New Roman', Times, serif; font-size: 13px; color: #000; padding: 20px; }
-            .header { display: flex; align-items: center; margin-bottom: 24px; border-bottom: 2px solid #333; padding-bottom: 12px; }
-            .header img { max-height: 60px; margin-right: 16px; object-fit: contain; }
-            .header-info h1 { font-size: 18px; text-transform: uppercase; margin-bottom: 4px; }
-            .header-info p { margin: 2px 0; font-size: 12px; }
-            .report-title { text-align: center; margin-bottom: 20px; }
-            .report-title h2 { font-size: 20px; margin-bottom: 4px; text-transform: uppercase; }
-            .subtitle { font-size: 12px; color: #666; margin-bottom: 16px; text-align: center; font-style: italic; }
-            table { width: 100%; border-collapse: collapse; margin-top: 12px; }
-            th, td { border: 1px solid #999; padding: 6px 8px; text-align: left; font-size: 12px; }
-            th { background: #f0f0f0; font-weight: 700; }
-            .total-row { font-weight: 900; background: #e8f5e9; }
-        </style></head><body>
-            <div class="header">
-                ${bizInfo.logo ? `<img src="${bizInfo.logo}" alt="Logo" />` : ''}
-                <div class="header-info">
-                    <h1>${bizInfo.name}</h1>
-                    ${bizInfo.address ? `<p>Địa chỉ: ${bizInfo.address}</p>` : ''}
-                    ${bizInfo.phone ? `<p>Hotline: ${bizInfo.phone}</p>` : ''}
-                </div>
-            </div>
-            <div class="report-title">
-                <h2>${title}</h2>
-                <p class="subtitle">Ngày in: ${printDate}</p>
-            </div>
-            ${tableHtml}
-        </body></html>`);
-        win.document.close();
-        setTimeout(() => {
-            win.focus();
-            win.print();
-            setTimeout(() => document.body.removeChild(iframe), 500);
-        }, 300);
-    }
-
     if (!profile?.can_create_expense && profile?.role !== 'ADMIN') {
         return (
             <div className="page-container">
@@ -251,38 +177,23 @@ export default function CashPage() {
     return (
         <div className="page-container">
             <PageHeader
-                title="Quỹ & Thu - Chi"
-                subtitle={
-                    activeMode === 'SHIFT_CASH'
-                        ? 'Theo dõi luồng tiền mặt tại quầy trong ca làm việc hôm nay'
-                        : 'Hạch toán Thu khác, Định phí, Biến phí (kể cả quá khứ) & Báo cáo KQKD (Chỉ Admin)'
-                }
+                title="Quỹ & Phiếu Chi"
+                subtitle="Theo dõi luồng tiền mặt tại quầy trong ca làm việc hôm nay"
                 actions={
                     <>
                         {isAdmin && (
-                            <SegmentedTabs
-                                size="sm"
-                                tabs={[
-                                    { key: 'SHIFT_CASH', label: 'Quỹ Ca Hôm Nay', icon: '💵' },
-                                    { key: 'ADMIN_ACCOUNTING', label: 'Hạch Toán KQKD & Định Phí', icon: '📊' },
-                                ]}
-                                activeKey={activeMode}
-                                onChange={(k) => setActiveMode(k as 'SHIFT_CASH' | 'ADMIN_ACCOUNTING')}
-                            />
+                            <Link to="/business-report" className="btn btn-outline">
+                                📊 Báo Cáo KQKD & Định Phí
+                            </Link>
                         )}
-                        {activeMode === 'SHIFT_CASH' && (
-                            <button type="button" className="btn btn-primary" onClick={openExpenseModal}>
-                                ✍️ Lập Phiếu Chi Tại Quầy
-                            </button>
-                        )}
+                        <button type="button" className="btn btn-primary" onClick={openExpenseModal}>
+                            ✍️ Lập Phiếu Chi Tại Quầy
+                        </button>
                     </>
                 }
             />
 
-            {isAdmin && activeMode === 'ADMIN_ACCOUNTING' ? (
-                <PnLReportTab bizInfo={bizInfo} onPrintReport={handlePrintReport} />
-            ) : (
-                <>
+            <>
                     <div className="stats-grid">
                         <StatCard label="Tổng Thu (Hôm nay)" value={`${totalThu.toLocaleString('vi-VN')} ₫`} tone="green" subtext="Tiền bán vé + đồ" icon="💰" />
                         <StatCard label="Tổng Chi Tại Quầy (Hôm nay)" value={`${totalChi.toLocaleString('vi-VN')} ₫`} tone="red" subtext={`${expenses.length} phiếu chi`} icon="🧾" />
@@ -338,7 +249,6 @@ export default function CashPage() {
                         )}
                     </div>
                 </>
-            )}
 
             {showModal && (
                 <div className="modal-overlay" onClick={() => !isSaving && setShowModal(false)}>

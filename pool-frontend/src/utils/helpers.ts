@@ -85,7 +85,7 @@ export function sanitizePostgrestTerm(term: string): string {
 export function hasPermission(
     profile: Profile | null | undefined,
     module: keyof PermissionsMatrix,
-    action: 'view' | 'create' | 'edit' | 'delete' | 'export' = 'view'
+    action: 'view' | 'create' | 'edit' | 'delete' | 'export' | 'view_revenue' | 'view_pnl' | 'view_expenses' = 'view'
 ): boolean {
     if (!profile) return false;
     if (profile.role === 'ADMIN') return true;
@@ -109,4 +109,45 @@ export function hasPermission(
         }
     }
     return false;
+}
+
+/** Kiểm tra quyền truy cập Báo cáo hoạt động vận hành chung (/dashboard, /analytics). */
+export function canViewGeneralReports(profile: Profile | null | undefined): boolean {
+    if (!profile) return false;
+    if (profile.role === 'ADMIN') return true;
+    return hasPermission(profile, 'reports', 'view');
+}
+
+/** Kiểm tra quyền xem Báo cáo Doanh thu & Biểu đồ doanh thu. */
+export function canViewRevenueReport(profile: Profile | null | undefined): boolean {
+    if (!profile) return false;
+    if (profile.role === 'ADMIN') return true;
+    const r = profile.permissions?.reports;
+    if (r && typeof r.view_revenue === 'boolean') return r.view_revenue;
+    return hasPermission(profile, 'reports', 'view');
+}
+
+/** Kiểm tra quyền xem Trang Báo cáo Kết quả Hoạt động Kinh doanh (/business-report). */
+export function canViewBusinessReport(profile: Profile | null | undefined): boolean {
+    if (!profile) return false;
+    if (profile.role === 'ADMIN') return true;
+    const r = profile.permissions?.reports;
+    if (r && typeof r.view_pnl === 'boolean') return r.view_pnl;
+    return hasPermission(profile, 'reports', 'view');
+}
+
+/** Kiểm tra quyền xem các hạng mục Chi phí, Giá vốn, Lương HLV, Lợi nhuận & Thuế. */
+export function canViewExpensesReport(profile: Profile | null | undefined): boolean {
+    if (!profile) return false;
+    if (profile.role === 'ADMIN') return true;
+    const r = profile.permissions?.reports;
+    if (r && typeof r.view_expenses === 'boolean') return r.view_expenses;
+    return false;
+}
+
+/** Kiểm tra quyền In A4 và Xuất file Excel báo cáo. */
+export function canExportReports(profile: Profile | null | undefined): boolean {
+    if (!profile) return false;
+    if (profile.role === 'ADMIN') return true;
+    return hasPermission(profile, 'reports', 'export');
 }

@@ -1,15 +1,21 @@
 /* eslint-disable @typescript-eslint/no-explicit-any, react-hooks/exhaustive-deps, react-hooks/set-state-in-effect */
 import { useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { supabase } from '../lib/supabase';
 import { useAuth } from '../contexts/AuthContext';
 import * as XLSX from 'xlsx';
 import PrintTicketModal, { type PrintTicketData } from '../components/PrintTicketModal';
-import PnLReportTab from '../components/PnLReportTab';
 import { fetchAllSupabaseRows } from '../utils/financialService';
-import { formatPaymentMethod } from '../utils/helpers';
+import {
+    canExportReports,
+    canViewBusinessReport,
+    canViewExpensesReport,
+    canViewRevenueReport,
+    formatPaymentMethod,
+} from '../utils/helpers';
 import { PageHeader, SegmentedTabs, StatCard } from '../components/ui';
 
-type ReportTab = 'REVENUE' | 'PNL' | 'SESSIONS' | 'WARNINGS' | 'DAILY_PASSES' | 'MY_SALES' | 'LESSON_PACKAGES' | 'BASKETBALL';
+type ReportTab = 'REVENUE' | 'SESSIONS' | 'WARNINGS' | 'DAILY_PASSES' | 'MY_SALES' | 'LESSON_PACKAGES' | 'BASKETBALL';
 type DateRange = 'TODAY' | 'THIS_MONTH' | 'LAST_MONTH' | 'CUSTOM';
 
 interface TicketRow {
@@ -219,8 +225,12 @@ function RetailTable({ data }: { data: RetailRow[] }) {
 export default function DashboardPage() {
     const { profile } = useAuth();
     const isAdmin = profile?.role === 'ADMIN';
+    const canViewRevenue = canViewRevenueReport(profile);
+    const canViewBusiness = canViewBusinessReport(profile);
+    const showExpenses = canViewExpensesReport(profile);
+    const canExport = canExportReports(profile);
 
-    const [activeTab, setActiveTab] = useState<ReportTab>('REVENUE');
+    const [activeTab, setActiveTab] = useState<ReportTab>(() => (canViewRevenue ? 'REVENUE' : 'MY_SALES'));
     const [dateRange, setDateRange] = useState<DateRange>('TODAY');
     const [customFrom, setCustomFrom] = useState('');
     const [customTo, setCustomTo] = useState('');
@@ -590,13 +600,23 @@ export default function DashboardPage() {
     }
 
     useEffect(() => {
+        if (!canViewRevenue && activeTab === 'REVENUE') {
+            setActiveTab('MY_SALES');
+        }
+    }, [canViewRevenue, activeTab]);
+
+    useEffect(() => {
         fetchTickets();
         fetchRetailItems();
-        fetchExpenses();
+        if (showExpenses) {
+            fetchExpenses();
+        } else {
+            setExpenses([]);
+        }
         if (activeTab === 'SESSIONS' || activeTab === 'BASKETBALL') fetchScanLogs();
         if (activeTab === 'DAILY_PASSES') fetchDailyScanMap();
         fetchBusinessInfo();
-    }, [dateRange, customFrom, customTo, activeTab]);
+    }, [dateRange, customFrom, customTo, activeTab, showExpenses]);
 
     useEffect(() => {
         if (activeTab === 'WARNINGS') fetchWarnings();
@@ -775,7 +795,7 @@ export default function DashboardPage() {
             </tbody></table>
             ` : ''}
             
-            ${expenses.length > 0 ? `
+            ${showExpenses && expenses.length > 0 ? `
             <h3 style="margin-top: 24px; margin-bottom: 8px;">💵 Phiếu Chi Tiền Mặt</h3>
             <table><thead><tr><th>STT</th><th>Thời gian</th><th>Lý do chi</th><th>Người lập phiếu</th><th>Số tiền chi</th></tr></thead><tbody>
             ${expenses.map((e, i) => `<tr><td>${i + 1}</td><td>${fmtDateTime(e.created_at)}</td><td>${e.reason}</td><td>${e.created_by_name}</td><td style="text-align:right; color: red;">-${fmt(e.amount)}</td></tr>`).join('')}
@@ -799,8 +819,8 @@ export default function DashboardPage() {
                     <div style="display:flex; justify-content:space-between; color: #d97706;"><span>Thu chuyển khoản:</span> <span>${fmt(revTransfer)}</span></div>
                     <div style="display:flex; justify-content:space-between; color: #8b5cf6;"><span>Thu quẹt thẻ POS:</span> <span>${fmt(revCard)}</span></div>
                     <div style="display:flex; justify-content:space-between; color: #0284c7;"><span>Thu CK Công ty:</span> <span>${fmt(revTransferCompany)}</span></div>
-                    <div style="display:flex; justify-content:space-between; color: #ef4444; border-top: 1px dashed #ccc; margin-top: 4px; padding-top: 4px;"><span>Chi tiền mặt:</span> <span>-${fmt(totalExpenses)}</span></div>
-                    <div style="display:flex; justify-content:space-between; color: #10b981; border-top: 1px solid #ccc; margin-top: 8px; padding-top: 8px;"><span>TỔNG THU (ĐÃ TRỪ CHI):</span> <span>${fmt(totalRevenue - totalExpenses)}</span></div>
+                    ${showExpenses ? `<div style="display:flex; justify-content:space-between; color: #ef4444; border-top: 1px dashed #ccc; margin-top: 4px; padding-top: 4px;"><span>Chi tiền mặt:</span> <span>-${fmt(totalExpenses)}</span></div>` : ''}
+                    <div style="display:flex; justify-content:space-between; color: #10b981; border-top: 1px solid #ccc; margin-top: 8px; padding-top: 8px;"><span>${showExpenses ? 'TỔNG THU (ĐÃ TRỪ CHI):' : 'TỔNG DOANH THU:'}</span> <span>${fmt(showExpenses ? totalRevenue - totalExpenses : totalRevenue)}</span></div>
                 </div>
             </div>`;
 
@@ -808,33 +828,35 @@ export default function DashboardPage() {
             <>
                 {renderDateFilter()}
                 <div className="stats-grid">
-                    <StatCard label="Thực thu (Đã trừ chi)" value={fmt(totalRevenue - totalExpenses)} tone="green" />
+                    <StatCard label={showExpenses ? 'Thực thu (Đã trừ chi)' : 'Tổng Doanh thu'} value={fmt(showExpenses ? totalRevenue - totalExpenses : totalRevenue)} tone="green" />
                     <StatCard label="Doanh thu Vé" value={fmt(totalTicketRevenue)} tone="blue" />
                     <StatCard label="Doanh thu SP" value={fmt(totalRetailRevenue)} tone="purple" />
                     <StatCard label="Thu tiền mặt" value={fmt(revCash)} tone="neutral" />
                     <StatCard label="Thu CK & Thẻ" value={fmt(revTransfer + revTransferCompany + revCard)} tone="amber" />
-                    <StatCard label="Chi tiền mặt" value={`-${fmt(totalExpenses)}`} tone="red" />
+                    {showExpenses && <StatCard label="Chi tiền mặt" value={`-${fmt(totalExpenses)}`} tone="red" />}
                 </div>
-                <div style={{ display: 'flex', gap: '8px', marginBottom: '12px' }}>
-                    <button className="btn btn-secondary" onClick={() => handlePrintReport(`Báo cáo Doanh thu (${from} → ${to})`, tableHtml)}>🖨️ In A4</button>
-                    <button className="btn btn-secondary" onClick={() => exportExcel(`doanh_thu_${from}_${to}`, ['STT', 'Loại vé', 'Khách hàng', 'SĐT', 'Mã thẻ', 'H/T Thanh toán', 'Giá bán', 'Người bán', 'Thời gian'],
-                        activeRevenueTickets.map((t, i) => {
-                            const displayType = t.category === 'LESSON' ? `[Học Bơi] ${t.type_name}` : t.category === 'MULTI' ? `[Nhiều buổi] ${t.type_name}` : t.category === 'MONTHLY' ? `[Vé tháng] ${t.type_name}` : t.type_name;
-                            return [
-                                String(i + 1), displayType, t.customer_name || 'Khách lẻ', t.customer_phone || '', maskCardCode(t.card_code, isAdmin || false) || '',
-                                formatPaymentMethod(t.payment_method),
-                                String(t.price_paid), t.sold_by_name || '', fmtDateTime(t.sold_at)
-                            ]
-                        })
-                    )}>📊 Xuất Excel</button>
-                </div>
+                {canExport && (
+                    <div style={{ display: 'flex', gap: '8px', marginBottom: '12px' }}>
+                        <button className="btn btn-secondary" onClick={() => handlePrintReport(`Báo cáo Doanh thu (${from} → ${to})`, tableHtml)}>🖨️ In A4</button>
+                        <button className="btn btn-secondary" onClick={() => exportExcel(`doanh_thu_${from}_${to}`, ['STT', 'Loại vé', 'Khách hàng', 'SĐT', 'Mã thẻ', 'H/T Thanh toán', 'Giá bán', 'Người bán', 'Thời gian'],
+                            activeRevenueTickets.map((t, i) => {
+                                const displayType = t.category === 'LESSON' ? `[Học Bơi] ${t.type_name}` : t.category === 'MULTI' ? `[Nhiều buổi] ${t.type_name}` : t.category === 'MONTHLY' ? `[Vé tháng] ${t.type_name}` : t.type_name;
+                                return [
+                                    String(i + 1), displayType, t.customer_name || 'Khách lẻ', t.customer_phone || '', maskCardCode(t.card_code, isAdmin || false) || '',
+                                    formatPaymentMethod(t.payment_method),
+                                    String(t.price_paid), t.sold_by_name || '', fmtDateTime(t.sold_at)
+                                ]
+                            })
+                        )}>📊 Xuất Excel</button>
+                    </div>
+                )}
                 <TicketTable data={activeRevenueTickets} title="Danh sách Vé đã Bán" isAdmin={isAdmin} bizInfo={bizInfo} />
                 {retailItems.length > 0 && (
                     <div style={{ marginTop: '32px' }}>
                         <RetailTable data={retailItems} />
                     </div>
                 )}
-                {expenses.length > 0 && (
+                {showExpenses && expenses.length > 0 && (
                     <div style={{ marginTop: '32px' }}>
                         <h2 style={{ fontSize: '18px', marginBottom: '12px', display: 'flex', alignItems: 'center', gap: '8px' }}>
                             <span>💵</span> Lịch Sử Phiếu Chi Tiền Mặt
@@ -1388,9 +1410,8 @@ export default function DashboardPage() {
         );
     }
 
-    const tabs: { key: ReportTab; label: string; icon: string; adminOnly?: boolean }[] = [
-        { key: 'REVENUE', label: 'Doanh thu', icon: '💰' },
-        { key: 'PNL', label: 'Kết Quả Kinh Doanh', icon: '📊', adminOnly: true },
+    const tabs: { key: ReportTab; label: string; icon: string; adminOnly?: boolean; visible?: boolean }[] = [
+        { key: 'REVENUE', label: 'Doanh thu', icon: '💰', visible: canViewRevenue },
         { key: 'SESSIONS', label: 'Lượt khách (Scan)', icon: '🏊', adminOnly: true },
         { key: 'DAILY_PASSES', label: 'Vé hôm nay', icon: '🎫', adminOnly: true },
         { key: 'LESSON_PACKAGES', label: 'Gói Học Bơi', icon: '📚', adminOnly: true },
@@ -1403,21 +1424,27 @@ export default function DashboardPage() {
         <div className="page-container">
             <PageHeader
                 title="Báo Cáo Hoạt Động"
-                subtitle="Xem doanh thu, kết quả kinh doanh, lượt khách qua cổng và cảnh báo thẻ"
+                subtitle="Xem doanh thu, lượt khách qua cổng và cảnh báo thẻ"
                 actions={
-                    <SegmentedTabs
-                        size="sm"
-                        tabs={tabs.filter(t => !t.adminOnly || isAdmin).map(t => ({ key: t.key, label: t.label, icon: t.icon }))}
-                        activeKey={activeTab}
-                        onChange={(k) => setActiveTab(k as ReportTab)}
-                    />
+                    <div style={{ display: 'flex', gap: '10px', alignItems: 'center', flexWrap: 'wrap' }}>
+                        {canViewBusiness && (
+                            <Link to="/business-report" className="btn btn-primary btn-sm">
+                                📈 Báo Cáo KQKD & Excel
+                            </Link>
+                        )}
+                        <SegmentedTabs
+                            size="sm"
+                            tabs={tabs.filter(t => (!t.adminOnly || isAdmin) && (t.visible ?? true)).map(t => ({ key: t.key, label: t.label, icon: t.icon }))}
+                            activeKey={activeTab}
+                            onChange={(k) => setActiveTab(k as ReportTab)}
+                        />
+                    </div>
                 }
             />
 
-            {loading && activeTab !== 'PNL' && <div style={{ textAlign: 'center', padding: '20px', color: 'var(--text-secondary)' }}>Đang tải dữ liệu...</div>}
+            {loading && <div style={{ textAlign: 'center', padding: '20px', color: 'var(--text-secondary)' }}>Đang tải dữ liệu...</div>}
 
-            {!loading && activeTab === 'REVENUE' && renderRevenueTab()}
-            {activeTab === 'PNL' && isAdmin && <PnLReportTab bizInfo={bizInfo} onPrintReport={handlePrintReport} />}
+            {!loading && activeTab === 'REVENUE' && canViewRevenue && renderRevenueTab()}
             {!loading && activeTab === 'SESSIONS' && renderSessionsTab()}
             {!loading && activeTab === 'DAILY_PASSES' && renderDailyPassesTab()}
             {!loading && activeTab === 'LESSON_PACKAGES' && renderLessonPackagesTab()}

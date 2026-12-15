@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 import { supabase } from '../lib/supabase';
 import { useAuth } from '../contexts/AuthContext';
 import { fetchAllSupabaseRows } from '../utils/financialService';
+import { canViewRevenueReport } from '../utils/helpers';
 import { ResponsiveContainer, LineChart, Line, BarChart, Bar, PieChart, Pie, Cell, XAxis, YAxis, CartesianGrid, Tooltip, Legend } from 'recharts';
 import { PageHeader, SegmentedTabs } from '../components/ui';
 
@@ -11,6 +12,7 @@ type DateRange = '7_DAYS' | '30_DAYS' | 'THIS_MONTH' | 'LAST_MONTH';
 export default function AnalyticsPage() {
     const { profile } = useAuth();
     const isAdmin = profile?.role === 'ADMIN';
+    const canViewRevenue = canViewRevenueReport(profile);
 
     const [dateRange, setDateRange] = useState<DateRange>('7_DAYS');
     const [loading, setLoading] = useState(true);
@@ -195,61 +197,65 @@ export default function AnalyticsPage() {
                         </div>
 
                         {/* BAR CHART: REVENUE */}
-                        <div className="dashboard-content-card">
-                            <h3 style={{ marginBottom: '16px', fontSize: '15px', fontWeight: 700, color: 'var(--text-primary)' }}>Biểu đồ Doanh thu (VND)</h3>
-                            <div style={{ width: '100%', height: 300 }}>
-                                <ResponsiveContainer>
-                                    <BarChart data={dailyRevenue} margin={{ top: 5, right: 20, left: 10, bottom: 5 }}>
-                                        <CartesianGrid strokeDasharray="3 3" stroke="var(--border-color)" vertical={false} />
-                                        <XAxis dataKey="name" stroke="var(--text-secondary)" fontSize={12} tickMargin={10} />
-                                        <YAxis stroke="var(--text-secondary)" fontSize={12} width={65} tickFormatter={(val) => (val / 1000).toLocaleString('vi-VN') + 'k'} />
-                                        <Tooltip
-                                            formatter={(value: number | undefined) => [fmtCurrency(value || 0), "Doanh thu"]}
-                                            contentStyle={{ background: 'var(--bg-card)', borderRadius: '10px', border: '1px solid var(--border-color)', boxShadow: 'var(--shadow-md)', color: 'var(--text-primary)' }}
-                                            labelStyle={{ fontWeight: 'bold', color: 'var(--text-primary)' }}
-                                        />
-                                        <Legend wrapperStyle={{ paddingTop: '16px' }} />
-                                        <Bar name="Tiền thu về" dataKey="Doanh thu" fill="#0284c7" radius={[6, 6, 0, 0]} maxBarSize={48} />
-                                    </BarChart>
-                                </ResponsiveContainer>
-                            </div>
-                        </div>
-                    </div>
-
-                    {/* Chart Row 2 */}
-                    <div className="dashboard-content-card" style={{ maxWidth: '640px', margin: '0 auto', width: '100%' }}>
-                        <h3 style={{ marginBottom: '16px', fontSize: '15px', fontWeight: 700, color: 'var(--text-primary)', textAlign: 'center' }}>Cơ cấu Doanh thu theo Dịch vụ</h3>
-                        {revenuePie.length === 0 ? (
-                            <p style={{ textAlign: 'center', color: 'var(--text-secondary)', padding: '40px' }}>Chưa có doanh thu trong khoảng thời gian này.</p>
-                        ) : (
-                            <div style={{ width: '100%', height: 340 }}>
-                                <ResponsiveContainer>
-                                    <PieChart>
-                                        <Pie
-                                            data={revenuePie}
-                                            cx="50%"
-                                            cy="50%"
-                                            innerRadius={70}
-                                            outerRadius={110}
-                                            paddingAngle={3}
-                                            dataKey="value"
-                                            label={({ name, percent }: Record<string, any>) => `${name} ${((percent || 0) * 100).toFixed(0)}%`}
-                                            labelLine={true}
-                                        >
-                                            {revenuePie.map((entry, index) => (
-                                                <Cell key={`cell-${index}`} fill={entry.color} />
-                                            ))}
-                                        </Pie>
-                                        <Tooltip
-                                            formatter={(value: number | undefined) => fmtCurrency(value || 0)}
-                                            contentStyle={{ background: 'var(--bg-card)', borderRadius: '10px', border: '1px solid var(--border-color)', color: 'var(--text-primary)' }}
-                                        />
-                                        <Legend />
-                                    </PieChart>
-                                </ResponsiveContainer>
+                        {canViewRevenue && (
+                            <div className="dashboard-content-card">
+                                <h3 style={{ marginBottom: '16px', fontSize: '15px', fontWeight: 700, color: 'var(--text-primary)' }}>Biểu đồ Doanh thu (VND)</h3>
+                                <div style={{ width: '100%', height: 300 }}>
+                                    <ResponsiveContainer>
+                                        <BarChart data={dailyRevenue} margin={{ top: 5, right: 20, left: 10, bottom: 5 }}>
+                                            <CartesianGrid strokeDasharray="3 3" stroke="var(--border-color)" vertical={false} />
+                                            <XAxis dataKey="name" stroke="var(--text-secondary)" fontSize={12} tickMargin={10} />
+                                            <YAxis stroke="var(--text-secondary)" fontSize={12} width={65} tickFormatter={(val) => (val / 1000).toLocaleString('vi-VN') + 'k'} />
+                                            <Tooltip
+                                                formatter={(value: number | undefined) => [fmtCurrency(value || 0), "Doanh thu"]}
+                                                contentStyle={{ background: 'var(--bg-card)', borderRadius: '10px', border: '1px solid var(--border-color)', boxShadow: 'var(--shadow-md)', color: 'var(--text-primary)' }}
+                                                labelStyle={{ fontWeight: 'bold', color: 'var(--text-primary)' }}
+                                            />
+                                            <Legend wrapperStyle={{ paddingTop: '16px' }} />
+                                            <Bar name="Tiền thu về" dataKey="Doanh thu" fill="#0284c7" radius={[6, 6, 0, 0]} maxBarSize={48} />
+                                        </BarChart>
+                                    </ResponsiveContainer>
+                                </div>
                             </div>
                         )}
                     </div>
+
+                    {/* Chart Row 2 */}
+                    {canViewRevenue && (
+                        <div className="dashboard-content-card" style={{ maxWidth: '640px', margin: '0 auto', width: '100%' }}>
+                            <h3 style={{ marginBottom: '16px', fontSize: '15px', fontWeight: 700, color: 'var(--text-primary)', textAlign: 'center' }}>Cơ cấu Doanh thu theo Dịch vụ</h3>
+                            {revenuePie.length === 0 ? (
+                                <p style={{ textAlign: 'center', color: 'var(--text-secondary)', padding: '40px' }}>Chưa có doanh thu trong khoảng thời gian này.</p>
+                            ) : (
+                                <div style={{ width: '100%', height: 340 }}>
+                                    <ResponsiveContainer>
+                                        <PieChart>
+                                            <Pie
+                                                data={revenuePie}
+                                                cx="50%"
+                                                cy="50%"
+                                                innerRadius={70}
+                                                outerRadius={110}
+                                                paddingAngle={3}
+                                                dataKey="value"
+                                                label={({ name, percent }: Record<string, any>) => `${name} ${((percent || 0) * 100).toFixed(0)}%`}
+                                                labelLine={true}
+                                            >
+                                                {revenuePie.map((entry, index) => (
+                                                    <Cell key={`cell-${index}`} fill={entry.color} />
+                                                ))}
+                                            </Pie>
+                                            <Tooltip
+                                                formatter={(value: number | undefined) => fmtCurrency(value || 0)}
+                                                contentStyle={{ background: 'var(--bg-card)', borderRadius: '10px', border: '1px solid var(--border-color)', color: 'var(--text-primary)' }}
+                                            />
+                                            <Legend />
+                                        </PieChart>
+                                    </ResponsiveContainer>
+                                </div>
+                            )}
+                        </div>
+                    )}
 
                 </div>
             )}

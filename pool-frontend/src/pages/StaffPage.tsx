@@ -39,7 +39,7 @@ const defaultPermissions: PermissionsMatrix = {
     gate: { view: false },
     customers: { view: false, create: false, edit: false, delete: false },
     packages: { view: false, create: false, edit: false, delete: false },
-    reports: { view: false, export: false },
+    reports: { view: false, export: false, view_revenue: false, view_pnl: false, view_expenses: false },
     staff: { view: false, create: false, edit: false, delete: false },
     settings: { view: false, edit: false }
 };
@@ -276,6 +276,19 @@ export default function StaffPage() {
             for (const mod of Object.keys(merged) as (keyof PermissionsMatrix)[]) {
                 if (saved[mod] && typeof saved[mod] === 'object') {
                     merged[mod] = { ...merged[mod], ...saved[mod] };
+                }
+            }
+            // Tương thích ngược cho tài khoản cũ chỉ có reports.view
+            if (saved.reports && typeof saved.reports === 'object') {
+                const legacyView = Boolean(saved.reports.view);
+                if (typeof saved.reports.view_revenue !== 'boolean') {
+                    merged.reports.view_revenue = legacyView;
+                }
+                if (typeof saved.reports.view_pnl !== 'boolean') {
+                    merged.reports.view_pnl = legacyView;
+                }
+                if (typeof saved.reports.view_expenses !== 'boolean') {
+                    merged.reports.view_expenses = false;
                 }
             }
         }
@@ -661,13 +674,40 @@ export default function StaffPage() {
                                         <td style={{ textAlign: 'center' }}><input type="checkbox" checked={tempPermissions.packages?.edit ?? false} onChange={e => handlePermChange('packages', 'edit', e.target.checked)} /></td>
                                         <td style={{ textAlign: 'center' }}><input type="checkbox" checked={tempPermissions.packages?.delete ?? false} onChange={e => handlePermChange('packages', 'delete', e.target.checked)} /></td>
                                     </tr>
-                                    {/* Báo cáo */}
+                                    {/* Báo cáo & Kinh doanh */}
                                     <tr>
-                                        <td><strong>📊 Báo cáo & Biểu đồ</strong></td>
+                                        <td><strong>📊 Báo cáo Vận hành & Lượt khách</strong></td>
                                         <td style={{ textAlign: 'center' }}><input type="checkbox" checked={tempPermissions.reports?.view ?? false} onChange={e => handlePermChange('reports', 'view', e.target.checked)} /></td>
                                         <td style={{ textAlign: 'center', color: '#94a3b8' }}>—</td>
                                         <td style={{ textAlign: 'center', color: '#94a3b8' }}>—</td>
-                                        <td style={{ textAlign: 'center' }}><label><input type="checkbox" checked={tempPermissions.reports?.export ?? false} onChange={e => handlePermChange('reports', 'export', e.target.checked)} /> In</label></td>
+                                        <td style={{ textAlign: 'center' }}><label><input type="checkbox" checked={tempPermissions.reports?.export ?? false} onChange={e => handlePermChange('reports', 'export', e.target.checked)} /> In / Excel</label></td>
+                                    </tr>
+                                    <tr style={{ background: 'rgba(16,185,129,0.05)' }}>
+                                        <td><strong>💰 Báo cáo Doanh thu</strong></td>
+                                        <td colSpan={4} style={{ textAlign: 'left', paddingLeft: '12px' }}>
+                                            <label style={{ display: 'flex', alignItems: 'center', gap: '8px', cursor: 'pointer', fontSize: '13px' }}>
+                                                <input type="checkbox" checked={tempPermissions.reports?.view_revenue ?? false} onChange={e => handlePermChange('reports', 'view_revenue', e.target.checked)} />
+                                                <span>Được xem Báo cáo Doanh thu bán vé, bán hàng & Biểu đồ doanh thu</span>
+                                            </label>
+                                        </td>
+                                    </tr>
+                                    <tr style={{ background: 'rgba(59,130,246,0.05)' }}>
+                                        <td><strong>📈 Báo cáo Hoạt động Kinh doanh</strong></td>
+                                        <td colSpan={4} style={{ textAlign: 'left', paddingLeft: '12px' }}>
+                                            <label style={{ display: 'flex', alignItems: 'center', gap: '8px', cursor: 'pointer', fontSize: '13px' }}>
+                                                <input type="checkbox" checked={tempPermissions.reports?.view_pnl ?? false} onChange={e => handlePermChange('reports', 'view_pnl', e.target.checked)} />
+                                                <span>Được xem trang Kết Quả Kinh Doanh tổng quan & chi tiết</span>
+                                            </label>
+                                        </td>
+                                    </tr>
+                                    <tr style={{ background: 'rgba(239,68,68,0.05)' }}>
+                                        <td><strong>🧾 Hiển thị Chi phí & Lợi nhuận</strong></td>
+                                        <td colSpan={4} style={{ textAlign: 'left', paddingLeft: '12px' }}>
+                                            <label style={{ display: 'flex', alignItems: 'center', gap: '8px', cursor: 'pointer', fontSize: '13px' }}>
+                                                <input type="checkbox" checked={tempPermissions.reports?.view_expenses ?? false} onChange={e => handlePermChange('reports', 'view_expenses', e.target.checked)} />
+                                                <span>Hiển thị tất cả các mục liên quan Chi phí, Giá vốn, Lương HLV, Lợi nhuận & Thuế (Bỏ chọn để ẩn toàn bộ chi phí)</span>
+                                            </label>
+                                        </td>
                                     </tr>
                                     {/* Tài khoản */}
                                     <tr>

@@ -7,13 +7,16 @@ import type {
     PaymentMethodType,
     FundSourceType,
     FinancialType,
-    CostType
+    CostType,
+    PnLTaxConfig,
+    AccountingMonth
 } from '../types';
 
 const SETTINGS_KEYS = {
     CATEGORIES: 'pnl_categories_v1',
     TEMPLATES: 'pnl_fixed_templates_v1',
     TRANSACTIONS: 'pnl_transactions_v1',
+    TAX_CONFIG: 'pnl_tax_config_v1',
 };
 
 export const DEFAULT_FINANCIAL_CATEGORIES: FinancialCategory[] = [
@@ -794,4 +797,73 @@ export async function applyFixedCostsForPeriod(params: {
         skippedCount,
         monthsCount: months.length,
     };
+}
+
+// ============================================================
+// 5. TAX CONFIG (% THUẾ KHOÁN / THUẾ TNDN ƯỚC TÍNH)
+// ============================================================
+
+const DEFAULT_TAX_CONFIG: PnLTaxConfig = { ratePct: 0, basis: 'PROFIT' };
+
+export async function fetchPnLTaxConfig(): Promise<PnLTaxConfig> {
+    const raw = await readSettingJson<Partial<PnLTaxConfig>>(SETTINGS_KEYS.TAX_CONFIG, DEFAULT_TAX_CONFIG);
+    const ratePct = Number(raw?.ratePct);
+    return {
+        ratePct: Number.isFinite(ratePct) && ratePct >= 0 && ratePct <= 100 ? ratePct : 0,
+        basis: raw?.basis === 'REVENUE' ? 'REVENUE' : 'PROFIT',
+    };
+}
+
+export async function savePnLTaxConfig(config: PnLTaxConfig, userId?: string): Promise<void> {
+    const clean: PnLTaxConfig = {
+        ratePct: Math.min(100, Math.max(0, Number(config.ratePct) || 0)),
+        basis: config.basis === 'REVENUE' ? 'REVENUE' : 'PROFIT',
+    };
+    await writeSettingJson(SETTINGS_KEYS.TAX_CONFIG, clean, userId);
+}
+
+// ============================================================
+// 6. ACCOUNTING MONTHS (ĐÓNG / MỞ SỔ KỲ KẾ TOÁN)
+// ============================================================
+
+export async function fetchAccountingMonths(months: string[]): Promise<Record<string, AccountingMonth>> {
+    if (months.length === 0) return {};
+    const { data, error } = await supabase
+        .from('accounting_months')
+        .select('*')
+        .in('month', months);
+
+    if (error) {
+        if (isMissingTableError(error)) return {};
+        return {};
+    }
+
+    const map: Record<string, AccountingMonth> = {};
+    for (const row of (data || []) as AccountingMonth[]) {
+        map[row.month] = row;
+    }
+    return map;
+}
+
+export async function setAccountingMonthStatus(
+    month: string,
+    status: 'OPEN' | 'CLOSED',
+    userId: string,
+    note?: string
+): Promise<void> {
+    const payload = {
+        month,
+        status,
+        closed_at: status === 'CLOSED' ? new Date().toISOString() : null,
+        closed_by: status === 'CLOSED' ? userId : null,
+        note: note?.trim() || null,
+    };
+
+    const { error } = await supabase
+        .from('accounting_months')
+        .upsert(payload, { onConflict: 'month' });
+
+    if (error) {
+        throw new Error(error.message || 'Không thể cập nhật trạng thái kỳ kế toán');
+    }
 }
