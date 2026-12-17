@@ -7,6 +7,7 @@ import * as XLSX from 'xlsx';
 import { PageHeader, SegmentedTabs } from '../components/ui';
 import InventoryMovementReport from '../components/InventoryMovementReport';
 import { canViewExpensesReport } from '../utils/helpers';
+import { exportProductCatalogExcel } from '../utils/productCatalogExcel';
 
 interface InventoryLog {
     id: string;
@@ -683,6 +684,14 @@ export default function InventoryPage() {
     // --- HELPERS ---
     const parentProducts = products.filter(p => !p.parent_id);
     const getVariants = (parentId: string) => products.filter(p => p.parent_id === parentId);
+
+    function handleExportCatalogExcel() {
+        if (products.length === 0) return;
+        exportProductCatalogExcel(products, {
+            bizName: bizInfo.business_name,
+            showCostPrice,
+        });
+    }
 
     // Dynamic unit options from existing products
     const existingUnits = Array.from(new Set(products.map(p => p.unit).filter(Boolean)));
@@ -1459,11 +1468,23 @@ export default function InventoryPage() {
                     {/* ===================== CATALOG TAB ===================== */}
                     {activeTab === 'CATALOG' && (
                         <div style={{ animation: 'fadeIn 0.3s ease' }}>
-                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px' }}>
+                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px', flexWrap: 'wrap', marginBottom: '16px' }}>
                                 <h2 style={{ fontSize: '18px', margin: 0 }}>Danh sách Sản phẩm bán lẻ</h2>
-                                <button className="btn btn-primary btn-sm" onClick={openNewProductModal}>
-                                    ➕ Thêm Sản phẩm
-                                </button>
+                                <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                                    <button
+                                        type="button"
+                                        className="btn btn-primary btn-sm"
+                                        style={{ background: 'var(--accent-green)', borderColor: 'var(--accent-green)' }}
+                                        onClick={handleExportCatalogExcel}
+                                        disabled={products.length === 0}
+                                        title="Xuất danh mục hàng hóa (bao gồm biến thể) ra file Excel"
+                                    >
+                                        📊 Xuất Excel
+                                    </button>
+                                    <button type="button" className="btn btn-primary btn-sm" onClick={openNewProductModal}>
+                                        ➕ Thêm Sản phẩm
+                                    </button>
+                                </div>
                             </div>
 
                             <div className="table-responsive">
