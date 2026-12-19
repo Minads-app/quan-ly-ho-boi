@@ -52,6 +52,10 @@ import {
 } from '../utils/businessReportService';
 import { exportBusinessReportExcel } from '../utils/businessReportExcel';
 import {
+    exportDailySwimmingMatrixExcel,
+    type DailyMatrixMetric,
+} from '../utils/dailySwimmingMatrixExcel';
+import {
     canExportReports,
     canViewBusinessReport,
     canViewCustomerPhone,
@@ -219,6 +223,15 @@ export default function BusinessReportPage() {
     const [newCatCostType, setNewCatCostType] = useState<'FIXED' | 'VARIABLE'>('VARIABLE');
     const [newCatDesc, setNewCatDesc] = useState<string>('');
     const [catSaving, setCatSaving] = useState<boolean>(false);
+
+    // --- MODAL 4: XUẤT BÁO CÁO CHI TIẾT DỊCH VỤ BƠI THEO NGÀY (MỖI SHEET 1 THÁNG) ---
+    const [showDailyMatrixModal, setShowDailyMatrixModal] = useState<boolean>(false);
+    const [matrixFromMonth, setMatrixFromMonth] = useState<string>(`${currentYearStr}-01`);
+    const [matrixToMonth, setMatrixToMonth] = useState<string>(currentMonthStr);
+    const [matrixIncludeRevenue, setMatrixIncludeRevenue] = useState<boolean>(true);
+    const [matrixIncludeQty, setMatrixIncludeQty] = useState<boolean>(true);
+    const [matrixExporting, setMatrixExporting] = useState<boolean>(false);
+    const [matrixFeedback, setMatrixFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
     const bounds = useMemo(
         () => getPeriodBounds(
@@ -598,6 +611,57 @@ export default function BusinessReportPage() {
         });
     }
 
+    function openDailyMatrixModal() {
+        setMatrixFeedback(null);
+        setShowDailyMatrixModal(true);
+    }
+
+    async function handleExportDailyMatrix(e: React.FormEvent) {
+        e.preventDefault();
+        if (!canExport || matrixExporting) return;
+        if (!matrixFromMonth || !matrixToMonth) {
+            setMatrixFeedback({ type: 'error', text: 'Vui lòng chọn đầy đủ khoảng tháng cần xuất.' });
+            return;
+        }
+        if (!matrixIncludeRevenue && !matrixIncludeQty) {
+            setMatrixFeedback({ type: 'error', text: 'Vui lòng chọn ít nhất 1 chỉ tiêu (Doanh thu hoặc Số lượng).' });
+            return;
+        }
+
+        const metric: DailyMatrixMetric =
+            matrixIncludeRevenue && matrixIncludeQty
+                ? 'BOTH'
+                : matrixIncludeRevenue
+                  ? 'REVENUE'
+                  : 'QUANTITY';
+
+        setMatrixExporting(true);
+        setMatrixFeedback(null);
+        try {
+            const res = await exportDailySwimmingMatrixExcel({
+                fromMonth: matrixFromMonth,
+                toMonth: matrixToMonth,
+                metric,
+                bizName: bizInfo.name,
+            });
+            const extraNote =
+                res.otherTicketTypes.length > 0
+                    ? ` (Có ${res.otherTicketTypes.length} loại vé xếp vào "Dịch vụ bơi khác": ${res.otherTicketTypes.join(', ')})`
+                    : '';
+            setMatrixFeedback({
+                type: 'success',
+                text: `Đã xuất ${res.monthCount} sheet (${res.ticketCount} vé/gói, tổng ${fmt(res.totalRevenue)}) — ${res.fileName}${extraNote}`,
+            });
+        } catch (err: any) {
+            setMatrixFeedback({
+                type: 'error',
+                text: 'Lỗi xuất Excel theo ngày: ' + (err?.message || 'Không xác định'),
+            });
+        } finally {
+            setMatrixExporting(false);
+        }
+    }
+
     // --- PRINT A4 ---
     function handlePrintA4() {
         if (!report || !canExport) return;
@@ -882,6 +946,9 @@ export default function BusinessReportPage() {
                             <>
                                 <button type="button" className="btn btn-outline btn-sm" onClick={handlePrintA4} disabled={loading || !report}>
                                     🖨️ In A4
+                                </button>
+                                <button type="button" className="btn btn-outline btn-sm" onClick={openDailyMatrixModal}>
+                                    📅 Xuất theo ngày (Từng tháng)
                                 </button>
                                 <button type="button" className="btn btn-primary btn-sm" onClick={handleExportExcel} disabled={loading || !report}>
                                     📊 Xuất Excel (.xlsx)
@@ -2600,6 +2667,141 @@ export default function BusinessReportPage() {
                             <div className="modal-actions" style={{ marginTop: '16px' }}>
                                 <button type="button" className="btn btn-ghost" style={{ flex: 1 }} onClick={() => setShowCatModal(false)}>Đóng</button>
                                 <button type="submit" className="btn btn-primary" style={{ flex: 1 }} disabled={catSaving}>{catSaving ? 'Đang lưu...' : 'Thêm danh mục'}</button>
+                            </div>
+                        </form>
+                    </div>
+                </div>
+            )}
+
+            {/* =========================================================
+                MODAL 4: XUẤT BÁO CÁO CHI TIẾT DỊCH VỤ BƠI THEO NGÀY (MỖI SHEET 1 THÁNG)
+               ========================================================= */}
+            {canExport && showDailyMatrixModal && (
+                <div className="modal-overlay" onClick={() => !matrixExporting && setShowDailyMatrixModal(false)}>
+                    <div className="modal-card" style={{ maxWidth: '520px', width: '95%' }} onClick={e => e.stopPropagation()}>
+                        <h2 style={{ marginBottom: '6px' }}>📅 Xuất Báo Cáo Bơi Theo Ngày (.xlsx)</h2>
+                        <p style={{ fontSize: '12.5px', color: 'var(--text-secondary)', marginTop: 0, marginBottom: '14px' }}>
+                            Mỗi tháng 1 sheet · Cột ngày liên tiếp kèm hàng Thứ · Tô vàng kem Thứ Bảy/Chủ Nhật · Nhóm dịch vụ <strong>BƠI</strong> (không gồm Cầu lông/Bóng rổ).
+                        </p>
+                        <form onSubmit={handleExportDailyMatrix}>
+                            <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', marginBottom: '12px' }}>
+                                <button
+                                    type="button"
+                                    className={`btn btn-sm ${matrixFromMonth === `${currentYearStr}-01` && matrixToMonth === currentMonthStr ? 'btn-primary' : 'btn-outline'}`}
+                                    onClick={() => {
+                                        setMatrixFromMonth(`${currentYearStr}-01`);
+                                        setMatrixToMonth(currentMonthStr);
+                                    }}
+                                >
+                                    T1 → Hiện tại
+                                </button>
+                                <button
+                                    type="button"
+                                    className={`btn btn-sm ${matrixFromMonth === currentMonthStr && matrixToMonth === currentMonthStr ? 'btn-primary' : 'btn-outline'}`}
+                                    onClick={() => {
+                                        setMatrixFromMonth(currentMonthStr);
+                                        setMatrixToMonth(currentMonthStr);
+                                    }}
+                                >
+                                    Chỉ tháng này
+                                </button>
+                                <button
+                                    type="button"
+                                    className={`btn btn-sm ${matrixFromMonth === `${currentYearStr}-01` && matrixToMonth === `${currentYearStr}-12` ? 'btn-primary' : 'btn-outline'}`}
+                                    onClick={() => {
+                                        setMatrixFromMonth(`${currentYearStr}-01`);
+                                        setMatrixToMonth(`${currentYearStr}-12`);
+                                    }}
+                                >
+                                    Cả năm {currentYearStr}
+                                </button>
+                            </div>
+
+                            <div className="form-row">
+                                <div className="form-group">
+                                    <label>Từ tháng</label>
+                                    <input
+                                        type="month"
+                                        required
+                                        value={matrixFromMonth}
+                                        onChange={e => setMatrixFromMonth(e.target.value)}
+                                        disabled={matrixExporting}
+                                    />
+                                </div>
+                                <div className="form-group">
+                                    <label>Đến tháng</label>
+                                    <input
+                                        type="month"
+                                        required
+                                        value={matrixToMonth}
+                                        onChange={e => setMatrixToMonth(e.target.value)}
+                                        disabled={matrixExporting}
+                                    />
+                                </div>
+                            </div>
+
+                            <div className="form-group" style={{ marginTop: '6px' }}>
+                                <label style={{ marginBottom: '6px', display: 'block' }}>Chỉ tiêu hiển thị (chọn 1 hoặc cả 2)</label>
+                                <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', padding: '10px 12px', borderRadius: '8px', background: 'var(--bg-secondary)', border: '1px solid var(--border-color)' }}>
+                                    <label style={{ display: 'flex', alignItems: 'center', gap: '8px', cursor: 'pointer', fontSize: '13.5px', fontWeight: 500, margin: 0 }}>
+                                        <input
+                                            type="checkbox"
+                                            checked={matrixIncludeRevenue}
+                                            onChange={e => setMatrixIncludeRevenue(e.target.checked)}
+                                            disabled={matrixExporting}
+                                        />
+                                        <span>Doanh thu thực thu (VNĐ)</span>
+                                    </label>
+                                    <label style={{ display: 'flex', alignItems: 'center', gap: '8px', cursor: 'pointer', fontSize: '13.5px', fontWeight: 500, margin: 0 }}>
+                                        <input
+                                            type="checkbox"
+                                            checked={matrixIncludeQty}
+                                            onChange={e => setMatrixIncludeQty(e.target.checked)}
+                                            disabled={matrixExporting}
+                                        />
+                                        <span>Số lượng vé/gói bán ra</span>
+                                    </label>
+                                </div>
+                            </div>
+
+                            <div style={{ fontSize: '11.5px', color: 'var(--text-secondary)', marginTop: '10px', lineHeight: 1.5 }}>
+                                Gồm các dòng: <em>Vé bơi lượt (vãng lai)</em>, <em>Vé combo 10 buổi</em>, <em>Vé tháng combo 30 buổi</em>, <em>Khóa bơi 1:1</em>, <em>Khóa bơi 1:2</em>, <em>Khóa bơi 1:4</em>, <em>Khóa bơi nhóm</em>. Nếu chọn cả 2 chỉ tiêu, mỗi sheet tháng sẽ trình bày 2 bảng (I. Doanh thu &amp; II. Số lượng) kèm công thức tổng cộng tự động.
+                            </div>
+
+                            {matrixFeedback && (
+                                <div
+                                    style={{
+                                        marginTop: '12px',
+                                        padding: '9px 12px',
+                                        borderRadius: '8px',
+                                        fontSize: '12.5px',
+                                        background: matrixFeedback.type === 'success' ? 'rgba(22, 163, 74, 0.12)' : 'rgba(220, 38, 38, 0.12)',
+                                        color: matrixFeedback.type === 'success' ? 'var(--accent-green)' : 'var(--accent-red)',
+                                        border: `1px solid ${matrixFeedback.type === 'success' ? 'rgba(22, 163, 74, 0.35)' : 'rgba(220, 38, 38, 0.35)'}`,
+                                    }}
+                                >
+                                    {matrixFeedback.type === 'success' ? '✅ ' : '⚠️ '}{matrixFeedback.text}
+                                </div>
+                            )}
+
+                            <div className="modal-actions" style={{ marginTop: '16px' }}>
+                                <button
+                                    type="button"
+                                    className="btn btn-ghost"
+                                    style={{ flex: 1 }}
+                                    onClick={() => setShowDailyMatrixModal(false)}
+                                    disabled={matrixExporting}
+                                >
+                                    Đóng
+                                </button>
+                                <button
+                                    type="submit"
+                                    className="btn btn-primary"
+                                    style={{ flex: 1.4 }}
+                                    disabled={matrixExporting || (!matrixIncludeRevenue && !matrixIncludeQty)}
+                                >
+                                    {matrixExporting ? '⏳ Đang tạo file Excel...' : '📥 Tải file Excel (.xlsx)'}
+                                </button>
                             </div>
                         </form>
                     </div>
