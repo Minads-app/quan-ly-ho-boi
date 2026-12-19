@@ -42,7 +42,7 @@ BEGIN
     END IF;
 
     -- Lưu lịch sử điểm danh vào bảng scan_logs
-    INSERT INTO scan_logs (ticket_id, scanned_at, direction, success, device_id)
+    INSERT INTO scan_logs (ticket_id, scanned_at, direction, success, gate_id)
     VALUES (p_pass_id, NOW(), 'IN', true, 'BASKETBALL_POS');
 
     RETURN json_build_object(

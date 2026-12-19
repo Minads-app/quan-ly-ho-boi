@@ -479,10 +479,10 @@ export async function fetchBusinessReportRawData(
             .lte('scanned_at', toIso),
         supabase
             .from('scan_logs')
-            .select('id', { count: 'exact', head: true })
+            .select('id, tickets!inner(ticket_types!inner(sport_type))', { count: 'exact', head: true })
             .eq('direction', 'IN')
             .eq('success', true)
-            .eq('device_id', 'BASKETBALL_POS')
+            .eq('tickets.ticket_types.sport_type', 'BASKETBALL')
             .gte('scanned_at', fromIso)
             .lte('scanned_at', toIso),
         fetchOpts?.skipDeferred

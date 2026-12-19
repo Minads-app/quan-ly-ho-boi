@@ -66,7 +66,7 @@ interface ScanLogRow {
     scanned_at: string;
     status: string;
     ticket_id: string;
-    device_id: string;
+    gate_id: string | null;
     ticket: {
         customer_name: string | null;
         customer_phone: string | null;
@@ -261,6 +261,7 @@ export default function DashboardPage() {
     const [retailItems, setRetailItems] = useState<RetailRow[]>([]);
     const [expenses, setExpenses] = useState<ExpenseRow[]>([]);
     const [scanLogs, setScanLogs] = useState<ScanLogRow[]>([]);
+    const [scanLogsError, setScanLogsError] = useState<string | null>(null);
 
     // --- CANCELLATION STATE ---
     const [ticketToCancel, setTicketToCancel] = useState<TicketRow | null>(null);
@@ -505,13 +506,14 @@ export default function DashboardPage() {
 
     async function fetchScanLogs() {
         setLoading(true);
+        setScanLogsError(null);
         const { from, to } = getDateBounds();
 
         const { data, error } = await fetchAllSupabaseRows<any>((fromIdx, toIdx) =>
             supabase
                 .from('scan_logs')
                 .select(`
-                    id, scanned_at, direction, success, ticket_id, device_id,
+                    id, scanned_at, direction, success, ticket_id, gate_id,
                     tickets (
                         customer_name, customer_phone, card_code, price_paid,
                         ticket_types (name, category, sport_type),
@@ -529,6 +531,7 @@ export default function DashboardPage() {
 
         if (error) {
             console.error('Error fetching scan logs:', error);
+            setScanLogsError(error.message || 'Không thể tải dữ liệu lượt quét cổng.');
             setScanLogs([]);
         } else {
 
@@ -537,7 +540,7 @@ export default function DashboardPage() {
                 scanned_at: row.scanned_at,
                 status: row.direction,
                 ticket_id: row.ticket_id,
-                device_id: row.device_id,
+                gate_id: row.gate_id || null,
                 ticket: row.tickets ? {
                     customer_name: row.tickets.customers?.full_name || row.tickets.customer_name,
                     customer_phone: row.tickets.customer_phone,
@@ -974,7 +977,7 @@ export default function DashboardPage() {
     function renderSessionsTab() {
         const { from, to } = getDateBounds();
 
-        const poolLogs = scanLogs.filter(s => s.device_id !== 'BASKETBALL_POS' && s.ticket?.sport_type !== 'BASKETBALL');
+        const poolLogs = scanLogs.filter(s => s.gate_id !== 'BASKETBALL_POS' && s.ticket?.sport_type !== 'BASKETBALL');
 
         // Categorize scan logs
         const dailyScans = poolLogs.filter(s => s.ticket?.category === 'DAILY');
@@ -1001,6 +1004,11 @@ export default function DashboardPage() {
                 <div className="ui-callout ui-callout-blue" style={{ marginBottom: '16px' }}>
                     ℹ️ Lượt khách: Đếm số người khách <strong>đã quét mã/quẹt thẻ qua cổng</strong> thành công (chỉ đếm lượt IN). Báo cáo liệt kê khách thực tế đến hồ bơi.
                 </div>
+                {scanLogsError && (
+                    <div className="ui-callout" style={{ marginBottom: '16px', background: 'rgba(220,38,38,0.12)', border: '1px solid rgba(220,38,38,0.35)', color: '#ef4444' }}>
+                        ⚠️ Lỗi tải dữ liệu lượt quét cổng: {scanLogsError}
+                    </div>
+                )}
                 <div style={{ display: 'flex', gap: '12px', marginBottom: '16px', flexWrap: 'wrap' }}>
                     {sections.map(s => (
                         <div key={s.title} style={{ flex: 1, minWidth: '140px', background: 'var(--bg-card)', border: '1px solid var(--border-color)', borderRadius: '12px', padding: '14px 16px' }}>
@@ -1053,7 +1061,7 @@ export default function DashboardPage() {
     function renderBasketballTab() {
         const { from, to } = getDateBounds();
 
-        const basketballLogs = scanLogs.filter(s => s.device_id === 'BASKETBALL_POS' || s.ticket?.sport_type === 'BASKETBALL');
+        const basketballLogs = scanLogs.filter(s => s.gate_id === 'BASKETBALL_POS' || s.ticket?.sport_type === 'BASKETBALL');
 
         const tableHtml = `<h3 style="margin:16px 0 4px">Khách Check-in Bóng Rổ (${basketballLogs.length} lượt)</h3>` +
             `<table><thead><tr><th>STT</th><th>Khách</th><th>Loại vé</th><th>Mã thẻ</th><th>Thời gian check-in</th></tr></thead><tbody>` +
@@ -1066,6 +1074,11 @@ export default function DashboardPage() {
                 <div style={{ marginBottom: '16px', padding: '12px', background: '#fff7ed', border: '1px solid #fed7aa', borderRadius: '8px', color: '#c2410c', fontSize: '13px' }}>
                     🏀 <strong>Lịch sử Check-in Bóng Rổ:</strong> Đây là danh sách học viên bóng rổ đã được lễ tân check-in tại quầy POS. Các khách này không đi qua cổng từ hồ bơi.
                 </div>
+                {scanLogsError && (
+                    <div className="ui-callout" style={{ marginBottom: '16px', background: 'rgba(220,38,38,0.12)', border: '1px solid rgba(220,38,38,0.35)', color: '#ef4444' }}>
+                        ⚠️ Lỗi tải dữ liệu check-in bóng rổ: {scanLogsError}
+                    </div>
+                )}
                 <div style={{ display: 'flex', gap: '12px', marginBottom: '16px', flexWrap: 'wrap' }}>
                     <div style={{ flex: 1, minWidth: '140px', background: 'var(--bg-card)', border: '1px solid var(--border-color)', borderRadius: '12px', padding: '14px 16px' }}>
                         <div style={{ fontSize: '22px', fontWeight: 700, color: '#f97316' }}>{basketballLogs.length}</div>
